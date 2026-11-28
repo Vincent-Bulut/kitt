@@ -101,6 +101,7 @@ docker compose -f docker-compose.dev.yml up -d
 uv sync --project backend
 uv run --project backend --env-file backend/.env python -m backend.migrate   # apply migrations
 uv run --project backend --env-file backend/.env uvicorn backend.api.main:api --reload
+# …or all at once (dev DB + migrations + API): make api
 
 # Frontend — Vite proxies /api/* to the API on :8000, like nginx does in production
 cd frontend && cp .env.example .env && npm install && npm run dev      # http://localhost:5173
