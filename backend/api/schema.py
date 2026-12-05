@@ -78,7 +78,7 @@ class TransactionRead(BaseModel):
     side: TransactionSide
     quantity: float
     price: float
-    transaction_fee: float | None
+    transaction_fee: float
     amount: float | None
     currency: str | None
 
