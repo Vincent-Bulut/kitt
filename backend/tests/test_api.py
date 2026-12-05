@@ -1,9 +1,12 @@
 """HTTP tests for portfolio and transaction CRUD against an in-memory SQLite database."""
 
+import datetime
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -14,9 +17,16 @@ from backend.api.transactions import router as transactions_router
 
 
 @pytest.fixture
-def client():
+def engine():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    # SQLite ignores foreign keys (hence ON DELETE CASCADE) unless asked, unlike PostgreSQL
+    event.listen(engine, "connect", lambda conn, _: conn.execute("PRAGMA foreign_keys=ON"))
     model.Base.metadata.create_all(engine)
+    return engine
+
+
+@pytest.fixture
+def client(engine):
     TestingSession = sessionmaker(bind=engine, autoflush=False)
 
     with TestingSession() as db:
@@ -103,3 +113,46 @@ def test_transaction_rejects_non_positive_quantity(client):
     pid = client.post("/admin/portfolio", json=PORTFOLIO).json()["id"]
     payload = {"symbol": "CW8.PA", "date": "2024-02-01", "side": "SELL", "quantity": 0, "price": 1.0}
     assert client.post(f"/portfolios/{pid}/transactions", json=payload).status_code == 422
+
+
+def test_deleting_a_portfolio_deletes_its_transactions_in_the_database(client, engine):
+    pid = client.post("/admin/portfolio", json=PORTFOLIO).json()["id"]
+    payload = {"symbol": "CW8.PA", "date": "2024-02-01", "side": "BUY", "quantity": 3, "price": 450.0}
+    tx_id = client.post(f"/portfolios/{pid}/transactions", json=payload).json()["id"]
+
+    assert client.delete(f"/admin/portfolio/{pid}").status_code == 200
+
+    with sessionmaker(bind=engine)() as db:
+        assert db.get(model.Transaction, tx_id) is None  # removed by ON DELETE CASCADE
+
+
+def test_fee_defaults_to_zero(client):
+    pid = client.post("/admin/portfolio", json=PORTFOLIO).json()["id"]
+    payload = {"symbol": "CW8.PA", "date": "2024-02-01", "side": "BUY", "quantity": 1, "price": 1.0,
+               "transaction_fee": None}
+    assert client.post(f"/portfolios/{pid}/transactions", json=payload).json()["transaction_fee"] == 0.0
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        lambda: model.Portfolio(
+            name="Bad", start_date=datetime.date(2024, 1, 2), end_date=datetime.date(2024, 1, 1)
+        ),
+        lambda: model.Transaction(
+            portfolio_id=1, symbol="CW8.PA", date=datetime.date(2024, 1, 1),
+            side=model.TransactionSide.BUY, quantity=0, price=1.0,
+        ),
+        lambda: model.Transaction(
+            portfolio_id=1, symbol="CW8.PA", date=datetime.date(2024, 1, 1),
+            side=model.TransactionSide.BUY, quantity=1, price=-1.0,
+        ),
+    ],
+    ids=["end_before_start", "zero_quantity", "negative_price"],
+)
+def test_database_rejects_invalid_rows_written_outside_the_api(client, engine, row):
+    client.post("/admin/portfolio", json=PORTFOLIO)  # portfolio 1, for the foreign key
+    with sessionmaker(bind=engine)() as db:
+        db.add(row())
+        with pytest.raises(IntegrityError):
+            db.commit()

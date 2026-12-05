@@ -28,8 +28,9 @@ Tables
 ------
 
 ``portfolio`` (:class:`~backend.api.model.Portfolio`)
-   A named portfolio with a start date and an optional end date. Deleting it deletes its
-   transactions and positions (ORM cascade and ``ON DELETE CASCADE``). ``version`` is an
+   A named portfolio with a start date and an optional end date (``end_date >= start_date``).
+   Deleting it deletes its transactions and positions: PostgreSQL does it with
+   ``ON DELETE CASCADE``, the ORM does not load them (``passive_deletes=True``). ``version`` is an
    optimistic-locking counter incremented on every update: ``PUT`` must send back the
    version it read, or gets a 409 (see :doc:`concurrency-and-caching`).
 
@@ -40,13 +41,33 @@ Tables
    (``POST /referential/upload-excel``).
 
 ``transactions`` (:class:`~backend.api.model.Transaction`)
-   BUY / SELL records. ``quantity`` is always positive; ``side`` gives the direction.
-   ``amount`` defaults to ``quantity * price`` and ``currency`` to the asset's currency.
-   Indexed on ``(portfolio_id, symbol, date)``.
+   BUY / SELL records. ``quantity`` is always positive and ``price`` non-negative; ``side``
+   gives the direction. ``transaction_fee`` defaults to 0, ``amount`` to
+   ``quantity * price`` and ``currency`` to the asset's currency. Indexed on
+   ``(portfolio_id, symbol, date)``, which also serves lookups by portfolio alone.
 
 ``positions`` (:class:`~backend.api.model.Positions`)
    A static (portfolio, symbol) link, unique per pair. Kept in the schema but **unused
    by the API**: positions are computed from transactions.
+
+Integrity in the database
+-------------------------
+
+Invariants are enforced by PostgreSQL, not only by the Pydantic schemas, so that writes
+that bypass the API (SQL, pgAdmin, scripts) cannot break them:
+
+* unique ``portfolio.name`` and ``(portfolio_id, symbol)`` of positions;
+* foreign keys to ``portfolio`` (``ON DELETE CASCADE``) and ``assets``;
+* ``CHECK`` constraints ``ck_portfolio_end_after_start``,
+  ``ck_transactions_quantity_positive`` and ``ck_transactions_price_non_negative``.
+
+The ``CHECK`` constraints were added ``NOT VALID`` (revision ``0005``): enforced for every
+new or updated row, not checked on rows written before. Once a query confirms that no
+old row violates one, ``ALTER TABLE ... VALIDATE CONSTRAINT <name>`` extends it to them.
+
+Relationships are loaded lazily, on access. A query that reads the asset of many
+transactions loads it explicitly with ``joinedload`` (as the positions view does) to avoid
+one query per row.
 
 Type conventions
 ----------------
