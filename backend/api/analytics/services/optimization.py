@@ -20,10 +20,13 @@ from backend.api.analytics.quant.optimization import (
 )
 from backend.api.cache import TTLStore
 
+#: Cache of :func:`run_efficient_frontier` results.
 EF_CACHE = TTLStore(ttl=600, max_mb=16)
 
+#: Cache of :func:`run_portfolio_sampler` results.
 SAMPLER_CACHE = TTLStore(ttl=600, max_mb=16)
 
+#: Cache of Black-Litterman results, filled by the route (the service itself does not cache).
 BL_CACHE = TTLStore(ttl=600, max_mb=8)
 
 
@@ -35,6 +38,28 @@ def run_efficient_frontier(
     risk_free_rate: float,
     n_points: int,
 ) -> dict[str, Any]:
+    """Long-only efficient frontier with its minimum-variance and maximum-Sharpe portfolios.
+
+    Expected returns and covariance are annualised from daily log-returns (x 252). The
+    frontier spans ``n_points`` target returns from the minimum-variance return to the
+    highest single-asset return; targets the optimiser cannot reach are skipped.
+
+    Args:
+        tickers: At least 2 Yahoo symbols.
+        weights: Current weights to place on the chart, or ``None``.
+        lookback_period: Window ending today: ``1M``, ``3M``, ``6M``, ``1Y``, ``2Y``, ``3Y``,
+            ``5Y`` or ``10Y`` (anything else means ``3Y``).
+        auto_adjust: Adjusted (``True``) or raw closes.
+        risk_free_rate: Annual risk-free rate (decimal), for the Sharpe ratios.
+        n_points: Number of frontier points.
+
+    Returns:
+        The fields of :class:`~backend.api.analytics.schemas.EfficientFrontierResponse`.
+
+    Raises:
+        ValueError: With fewer than 2 usable tickers, too short an overlap, or if the
+            minimum-variance / maximum-Sharpe optimisation fails.
+    """
     if len(tickers) < 2:
         raise ValueError("At least 2 tickers are required to compute an efficient frontier")
 
@@ -171,6 +196,34 @@ def run_black_litterman(
     max_weight: float,
     min_weight: float,
 ) -> dict[str, Any]:
+    """Black-Litterman posterior returns and the portfolios optimised on them.
+
+    Builds the pick matrix :math:`P`, view vector :math:`Q` and confidences from
+    ``views`` (views on tickers without data are skipped with a warning), computes the
+    implied and posterior returns
+    (:func:`~backend.api.analytics.quant.optimization.black_litterman_posterior`) and
+    optimises a bounded max-Sharpe and a minimum-variance portfolio on the posterior.
+    See :doc:`/methodology/optimization`.
+
+    Args:
+        tickers: At least 2 Yahoo symbols.
+        prior_weights: Market / equilibrium weights, or ``None`` for equal weights.
+        views: :class:`~backend.api.analytics.schemas.BLView` objects.
+        lookback_period: Window ending today: ``1M``, ``3M``, ``6M``, ``1Y``, ``2Y``, ``3Y``,
+            ``5Y`` or ``10Y`` (anything else means ``3Y``).
+        auto_adjust: Adjusted (``True``) or raw closes.
+        risk_free_rate: Annual risk-free rate.
+        risk_aversion: :math:`\\delta` of the reverse optimisation.
+        tau: :math:`\\tau`, uncertainty of the prior.
+        max_weight: Upper bound per asset.
+        min_weight: Lower bound per asset.
+
+    Returns:
+        The fields of :class:`~backend.api.analytics.schemas.BlackLittermanResponse`.
+
+    Raises:
+        ValueError: On invalid prior weights or insufficient data.
+    """
     if len(tickers) < 2:
         raise ValueError("At least 2 tickers are required for the Black-Litterman model")
 
@@ -336,11 +389,42 @@ def run_portfolio_sampler(
 ) -> dict[str, Any]:
     """Draw random portfolios from the universe and rank them.
 
-    composite_score = sharpe + diversification_weight * ln(diversification_ratio), where
-    diversification_ratio = sum(w_i * sigma_i) / sigma_p uses the portfolio's actual weights
-    (ln(DR) = 0 for a single asset or perfectly correlated assets).
+    Each draw picks ``portfolio_size`` distinct tickers (never the same combination
+    twice), weights them (bounded max-Sharpe or equal weights) on their common daily
+    log-returns, and scores them::
 
-    `excluded` maps tickers left out by the caller (e.g. leveraged / inverse ETFs) to a reason.
+        composite_score = sharpe + diversification_weight * ln(diversification_ratio)
+
+    where ``diversification_ratio = sum(w_i * sigma_i) / sigma_p`` uses the portfolio's
+    actual weights (``ln(DR) = 0`` for a single asset or perfectly correlated assets).
+
+    Data-quality rules: a ticker needs at least ``max(60, min_history_coverage x
+    business days of the window)`` observations, otherwise it is excluded with its reason;
+    a drawn portfolio whose *common* history is shorter is counted as failed.
+
+    Args:
+        tickers: The universe (duplicates and excluded tickers are dropped).
+        portfolio_size: Number of assets per portfolio.
+        n_simulations: Number of portfolios to evaluate (at most ``5 x n_simulations`` draws).
+        top_k: Number of portfolios returned in each ranking.
+        lookback_period: Window ending today: ``1M``, ``3M``, ``6M``, ``1Y``, ``2Y``, ``3Y``,
+            ``5Y`` or ``10Y`` (anything else means ``3Y``).
+        auto_adjust: Adjusted (``True``) or raw closes.
+        risk_free_rate: Annual risk-free rate.
+        diversification_weight: :math:`\\lambda`, weight of ``ln(DR)`` in the score.
+        max_weight: Upper bound per asset.
+        min_weight: Lower bound per asset.
+        optimization: ``"max_sharpe"`` or ``"equal_weight"``.
+        seed: Random seed (same request, same draws).
+        min_history_coverage: Required share of the window's business days.
+        excluded: Tickers left out by the caller (e.g. leveraged / inverse ETFs) with a reason.
+
+    Returns:
+        The fields of :class:`~backend.api.analytics.schemas.PortfolioSamplerResponse`.
+
+    Raises:
+        ValueError: If fewer than ``portfolio_size`` tickers are usable or no portfolio
+            could be evaluated.
     """
     excluded = dict(excluded or {})
     # de-dup tickers while preserving order, without the excluded ones

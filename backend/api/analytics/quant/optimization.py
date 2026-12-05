@@ -1,4 +1,9 @@
-"""Mean-variance and Black-Litterman portfolio construction (pure functions)."""
+"""Mean-variance and Black-Litterman portfolio construction (pure functions).
+
+Every optimiser is long-only and fully invested (:math:`w_i \\ge 0`, :math:`\\sum w_i = 1`)
+and uses SciPy's SLSQP starting from equal weights. ``mu`` and ``cov`` are annualised
+expected returns and covariance matrix. See :doc:`/methodology/optimization`.
+"""
 
 from typing import Any
 
@@ -7,7 +12,18 @@ from scipy.optimize import minimize
 
 
 def portfolio_perf(weights: np.ndarray, mu: np.ndarray, cov: np.ndarray) -> tuple[float, float]:
-    """Return (expected_return, volatility), both annualized."""
+    r"""Expected return and volatility of a portfolio.
+
+    .. math:: \mu_p = w^\top \mu, \qquad \sigma_p = \sqrt{w^\top \Sigma w}
+
+    Args:
+        weights: Portfolio weights.
+        mu: Expected returns (annualised).
+        cov: Covariance matrix (annualised).
+
+    Returns:
+        ``(expected_return, volatility)``, annualised.
+    """
     ret = float(np.dot(weights, mu))
     var = float(weights @ cov @ weights)
     vol = float(np.sqrt(max(var, 0.0)))
@@ -19,6 +35,18 @@ def min_variance_for_target(
     mu: np.ndarray,
     cov: np.ndarray,
 ) -> np.ndarray | None:
+    r"""Minimum-variance portfolio for a given expected return (one point of the frontier).
+
+    .. math:: \min_w w^\top \Sigma w \quad \text{s.t.} \quad \sum w_i = 1,\; w^\top\mu = \mu^*,\; 0 \le w_i \le 1
+
+    Args:
+        target_return: The required expected return :math:`\mu^*`.
+        mu: Expected returns.
+        cov: Covariance matrix.
+
+    Returns:
+        The weights, or ``None`` if SLSQP does not converge (target out of reach).
+    """
     n = len(mu)
     w0 = np.full(n, 1.0 / n)
     bounds = [(0.0, 1.0)] * n
@@ -38,6 +66,20 @@ def min_variance_for_target(
 
 
 def min_variance_portfolio(mu: np.ndarray, cov: np.ndarray) -> np.ndarray:
+    r"""Global minimum-variance portfolio (long-only).
+
+    .. math:: \min_w w^\top \Sigma w \quad \text{s.t.} \quad \sum w_i = 1,\; 0 \le w_i \le 1
+
+    Args:
+        mu: Expected returns (only its length is used).
+        cov: Covariance matrix.
+
+    Returns:
+        The weights.
+
+    Raises:
+        ValueError: If the optimiser does not converge.
+    """
     n = len(mu)
     w0 = np.full(n, 1.0 / n)
     bounds = [(0.0, 1.0)] * n
@@ -56,6 +98,21 @@ def min_variance_portfolio(mu: np.ndarray, cov: np.ndarray) -> np.ndarray:
 
 
 def max_sharpe_portfolio(mu: np.ndarray, cov: np.ndarray, rf: float) -> np.ndarray:
+    r"""Maximum-Sharpe (tangency) portfolio, long-only.
+
+    .. math:: \max_w \frac{w^\top\mu - r_f}{\sqrt{w^\top \Sigma w}} \quad \text{s.t.} \quad \sum w_i = 1,\; 0 \le w_i \le 1
+
+    Args:
+        mu: Expected returns.
+        cov: Covariance matrix.
+        rf: Annual risk-free rate.
+
+    Returns:
+        The weights.
+
+    Raises:
+        ValueError: If the optimiser does not converge.
+    """
     n = len(mu)
     w0 = np.full(n, 1.0 / n)
     bounds = [(0.0, 1.0)] * n
@@ -87,6 +144,18 @@ def build_portfolio_descriptor(
     cov: np.ndarray,
     rf: float,
 ) -> dict[str, Any]:
+    """Describe a portfolio: weights by ticker, expected return, volatility and Sharpe ratio.
+
+    Args:
+        w: Weights, in ``tickers`` order.
+        tickers: Asset names.
+        mu: Expected returns.
+        cov: Covariance matrix.
+        rf: Annual risk-free rate.
+
+    Returns:
+        A dict with the fields of :class:`~backend.api.analytics.schemas.PortfolioOnFrontier`.
+    """
     ret, vol = portfolio_perf(w, mu, cov)
     sharpe = ((ret - rf) / vol) if vol > 0 else 0.0
     return {
@@ -103,9 +172,20 @@ def optimize_with_bounds(
     max_weight: float = 1.0,
     min_weight: float = 0.0,
 ) -> np.ndarray | None:
-    """Long-only, fully-invested optimizer with min/max weight per asset.
+    """Minimise ``objective`` over long-only, fully invested weights with per-asset bounds.
 
-    Clamps bounds so a feasible sum(w)=1 always exists (n*lo <= 1 <= n*cap).
+    The bounds are clamped so that a feasible portfolio always exists
+    (:math:`n \\cdot lo \\le 1 \\le n \\cdot cap`): ``min_weight`` is lowered to at most
+    :math:`1/n` and ``max_weight`` raised to at least :math:`1/n`.
+
+    Args:
+        objective: Function of the weight vector to minimise.
+        n: Number of assets.
+        max_weight: Upper bound per asset.
+        min_weight: Lower bound per asset.
+
+    Returns:
+        The weights, or ``None`` if SLSQP does not converge.
     """
     lo = min(float(min_weight), 1.0 / n)
     cap = max(min(float(max_weight), 1.0), 1.0 / n)
@@ -134,11 +214,33 @@ def black_litterman_posterior(
     Q: np.ndarray | None,
     confidences: np.ndarray | None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (implied_returns, posterior_returns), both annualized total returns.
+    r"""Black-Litterman implied (prior) and posterior expected returns.
 
-    Implied (equilibrium) returns: Pi = rf + delta * cov @ w_mkt.
-    Posterior (master formula): mu_BL = Pi + tauSigma P^T (P tauSigma P^T + Omega)^-1 (Q - P Pi).
-    Omega is diagonal, scaled per-view by confidence: higher confidence -> smaller Omega.
+    Implied equilibrium returns (reverse optimisation, as total returns):
+
+    .. math:: \Pi = r_f + \delta\, \Sigma\, w_{mkt}
+
+    Posterior returns (master formula):
+
+    .. math:: \mu_{BL} = \Pi + \tau\Sigma P^\top \left(P\tau\Sigma P^\top + \Omega\right)^{-1} (Q - P\Pi)
+
+    :math:`\Omega` is diagonal; view :math:`k` with confidence :math:`c_k` (clipped to
+    [0.01, 0.99]) gets :math:`\Omega_{kk} = (P\tau\Sigma P^\top)_{kk}\,(1-c_k)/c_k`. A
+    confidence of 0.5 makes the view as uncertain as the prior, 0.99 makes it nearly binding.
+
+    Args:
+        cov: Annualised covariance matrix :math:`\Sigma` (n x n).
+        w_mkt: Market / equilibrium weights :math:`w_{mkt}`.
+        rf: Annual risk-free rate.
+        risk_aversion: :math:`\delta`.
+        tau: :math:`\tau`, scale of the uncertainty of the prior.
+        P: Pick matrix (k x n): one row per view, +1 on the asset (and -1 on the other
+            asset of a relative view). ``None`` or empty for no view.
+        Q: View values (k,), annualised returns or spreads.
+        confidences: View confidences (k,), in (0, 1].
+
+    Returns:
+        ``(implied, posterior)``, annualised total returns; equal when there is no view.
     """
     tau_sigma = tau * cov
     implied = rf + risk_aversion * (cov @ w_mkt)
@@ -166,10 +268,20 @@ def black_litterman_posterior(
 
 
 def diversification_ratio(weights: np.ndarray, cov: np.ndarray) -> float:
-    """sum(w_i * sigma_i) / sigma_p (Choueifaty & Coignard).
+    r"""Diversification ratio of Choueifaty & Coignard.
 
-    1 for a single asset or perfectly correlated assets, higher the more the weighted assets offset
-    each other. Uses the actual weights, unlike an average of pairwise correlations.
+    .. math:: DR = \frac{\sum_i w_i \sigma_i}{\sigma_p}
+
+    1 for a single asset or perfectly correlated assets, higher the more the weighted
+    assets offset each other. Uses the actual weights, unlike an average of pairwise
+    correlations.
+
+    Args:
+        weights: Portfolio weights.
+        cov: Covariance matrix.
+
+    Returns:
+        The ratio (≥ 1 for long-only portfolios); 1.0 for a zero-variance portfolio.
     """
     w = np.asarray(weights, dtype=float)
     sigma = np.sqrt(np.clip(np.diag(cov), 0.0, None))
@@ -180,6 +292,14 @@ def diversification_ratio(weights: np.ndarray, cov: np.ndarray) -> float:
 
 
 def avg_off_diag_correlation(corr_mat: np.ndarray) -> float:
+    """Unweighted mean of the pairwise correlations (upper triangle, diagonal excluded).
+
+    Args:
+        corr_mat: Correlation matrix.
+
+    Returns:
+        The mean, ignoring NaNs; 0.0 for fewer than two assets.
+    """
     n = corr_mat.shape[0]
     if n < 2:
         return 0.0
@@ -196,6 +316,19 @@ def optimize_subset(
     max_weight: float = 1.0,
     min_weight: float = 0.0,
 ) -> np.ndarray | None:
+    """Weights of a sampled sub-portfolio, used by the portfolio sampler.
+
+    Args:
+        mu_sub: Expected returns of the sub-universe.
+        cov_sub: Its covariance matrix.
+        rf: Annual risk-free rate.
+        mode: ``"equal_weight"`` (1/n each) or ``"max_sharpe"`` (bounded tangency portfolio).
+        max_weight: Upper bound per asset (``max_sharpe`` only).
+        min_weight: Lower bound per asset, lowered to at most 1/n (``max_sharpe`` only).
+
+    Returns:
+        The weights, or ``None`` if the optimiser does not converge.
+    """
     n = len(mu_sub)
     if mode == "equal_weight":
         return np.full(n, 1.0 / n)

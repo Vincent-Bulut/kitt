@@ -7,6 +7,17 @@ import pandas as pd
 
 
 def drawdown_series(prices: pd.Series) -> pd.DataFrame:
+    r"""Running maximum and drawdown of a price series.
+
+    .. math:: DD_t = \frac{P_t}{\max_{s \le t} P_s} - 1 \;\le 0
+
+    Args:
+        prices: Close prices indexed by date (NaNs dropped, timezone removed).
+
+    Returns:
+        A frame indexed by date with columns ``Price``, ``RunningMax`` and ``Drawdown``
+        (decimal, 0 at a new high, -0.25 at 25 % below the high).
+    """
     p = prices.dropna().copy()
     p.index = pd.to_datetime(p.index).tz_localize(None)
     rm = p.cummax()
@@ -15,6 +26,20 @@ def drawdown_series(prices: pd.Series) -> pd.DataFrame:
 
 
 def drawdown_metrics_and_episodes(prices: pd.Series) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Summary statistics and list of drawdown episodes.
+
+    An episode is a maximal run of consecutive observations below the running maximum.
+    It starts on its first underwater day and ends on its last one; it is *recovered* if
+    the series makes a new high afterwards, otherwise its ``end_date`` is ``None``.
+
+    Args:
+        prices: Close prices indexed by date.
+
+    Returns:
+        ``(metrics, episodes)``. ``metrics`` has the fields of
+        :class:`~backend.api.analytics.schemas.DrawdownMetrics` (lengths in trading days);
+        each episode has those of :class:`~backend.api.analytics.schemas.DrawdownEpisode`.
+    """
     dd_df = drawdown_series(prices)
     dd = dd_df["Drawdown"]
 
@@ -62,6 +87,19 @@ def drawdown_metrics_and_episodes(prices: pd.Series) -> tuple[dict[str, Any], li
 
 
 def max_drawdown_path(prices: pd.Series) -> dict[str, Any]:
+    """Peak, trough and recovery dates of the maximum drawdown.
+
+    The trough is the date of the lowest drawdown, the peak the highest price before it,
+    and the recovery the first date after the trough at which the price is back at or
+    above the peak price.
+
+    Args:
+        prices: Close prices indexed by date.
+
+    Returns:
+        A dict with ``peak_date``, ``trough_date``, ``recovery_date`` (ISO strings,
+        recovery ``None`` if not yet recovered) and ``max_drawdown`` (decimal, ≤ 0).
+    """
     dd_df = drawdown_series(prices)
     p = dd_df["Price"]
     dd = dd_df["Drawdown"]

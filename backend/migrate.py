@@ -16,6 +16,7 @@ from sqlalchemy import inspect
 
 from backend.api.database import engine
 
+#: Revision matching the schema that ``Base.metadata.create_all`` used to create.
 BASELINE = "0001"
 ALEMBIC_INI = Path(__file__).with_name("alembic.ini")
 
@@ -23,6 +24,11 @@ log = logging.getLogger("backend.migrate")
 
 
 def main() -> None:
+    """Stamp a legacy database at :data:`BASELINE` if needed, then upgrade it to ``head``.
+
+    A database is considered legacy when it has a ``portfolio`` table but no
+    ``alembic_version`` table. An empty database is simply upgraded from scratch.
+    """
     logging.basicConfig(level=logging.INFO, format="%(levelname)s [%(name)s] %(message)s")
     config = Config(str(ALEMBIC_INI))
 

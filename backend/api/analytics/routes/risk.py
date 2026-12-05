@@ -29,6 +29,7 @@ def yahoo_var_es_get(
     return_mode: ReturnMode = Query("arith", description="arith|log"),
     confidence_levels: str = Query("0.95,0.99", description="Comma-separated, e.g. 0.95,0.99"),
 ):
+    """One-day VaR and Expected Shortfall of each ticker (historical, Gaussian, Cornish-Fisher) at the requested confidence levels."""
     ticker_list = parse_tickers(tickers, max_tickers=200)
     check_date_range(start_date, end_date)
 
@@ -46,6 +47,7 @@ def yahoo_var_es_get(
 
 @router.post("/yahoo/var-es", response_model=YahooVaREsResponse)
 def yahoo_var_es_post(req: YahooVaREsRequest):
+    """Same as the GET variant, with the parameters in the body."""
     return run_var_es(
         tickers=req.tickers,
         start_date=req.start_date,
@@ -58,6 +60,7 @@ def yahoo_var_es_post(req: YahooVaREsRequest):
 
 @router.post("/yahoo/monte-carlo", response_model=MonteCarloResponse)
 def yahoo_monte_carlo_post(req: MonteCarloRequest):
+    """Monte Carlo projection of a portfolio (multivariate geometric Brownian motion): percentile fan, sample paths and statistics."""
     try:
         return run_monte_carlo(
             tickers=req.tickers,
@@ -76,6 +79,7 @@ def yahoo_monte_carlo_post(req: MonteCarloRequest):
 
 @router.post("/yahoo/portfolio-var-es", response_model=PortfolioVaREsResponse)
 def yahoo_portfolio_var_es_post(req: PortfolioVaREsRequest):
+    """Portfolio VaR / ES over a horizon, with per-holding contributions, diversification benefit and a normality check."""
     try:
         return run_portfolio_var_es(
             tickers=req.tickers,

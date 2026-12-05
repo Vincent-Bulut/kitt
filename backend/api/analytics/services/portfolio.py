@@ -12,12 +12,16 @@ from backend.api.analytics.quant.regression import REGRESSION_ANNUALIZATION, REG
 from backend.api.analytics.schemas import PCAMatrixType, ReturnMode
 from backend.api.cache import TTLStore
 
+#: Cache of :func:`run_correlation` results.
 CORR_CACHE = TTLStore(ttl=600, max_mb=8)
 
+#: Cache of :func:`run_portfolio_health` results.
 HEALTH_CACHE = TTLStore(ttl=600, max_mb=8)
 
+#: Cache of :func:`run_pca_risk` results.
 PCA_CACHE = TTLStore(ttl=600, max_mb=16)
 
+#: Cache of :func:`run_portfolio_regression` results.
 REGRESSION_CACHE = TTLStore(ttl=600, max_mb=16)
 
 
@@ -28,6 +32,25 @@ def run_correlation(
     auto_adjust: bool,
     return_mode: ReturnMode,
 ) -> dict[str, Any]:
+    """Correlation matrix of daily returns and diversification statistics.
+
+    Returns are computed on the dates where every ticker has a price (at least 20).
+
+    Args:
+        tickers: At least 2 Yahoo symbols.
+        weights: Optional non-negative weights, used only for the weighted average
+            correlation :math:`\\sum_{i<j} w_i w_j \\rho_{ij} / \\sum_{i<j} w_i w_j`.
+        lookback_period: Window ending today: ``1M``, ``3M``, ``6M``, ``1Y``, ``2Y``, ``3Y``,
+            ``5Y`` or ``10Y`` (anything else means ``3Y``).
+        auto_adjust: Adjusted (``True``) or raw closes.
+        return_mode: ``"log"`` or ``"arith"`` returns.
+
+    Returns:
+        The fields of :class:`~backend.api.analytics.schemas.CorrelationResponse`.
+
+    Raises:
+        ValueError: With fewer than 2 usable tickers or too short an overlap.
+    """
     if len(tickers) < 2:
         raise ValueError("At least 2 tickers are required to compute a correlation matrix")
 
@@ -157,6 +180,27 @@ def run_portfolio_health(
     auto_adjust: bool,
     risk_free_rate: float,
 ) -> dict[str, Any]:
+    """Performance and risk ratios of a fixed-weight portfolio rebalanced daily.
+
+    Computes the annualised return (mean daily return x 252) and volatility, Sharpe,
+    Sortino (downside deviation below the daily risk-free rate), Calmar (annualised return
+    / abs(max drawdown)), maximum drawdown and cumulative return of the compounded NAV, best
+    / worst day and share of positive days.
+
+    Args:
+        tickers: Yahoo symbols.
+        weights: Non-negative weights, same length (renormalised).
+        lookback_period: Window ending today: ``1M``, ``3M``, ``6M``, ``1Y``, ``2Y``, ``3Y``,
+            ``5Y`` or ``10Y`` (anything else means ``3Y``).
+        auto_adjust: Adjusted (``True``) or raw closes.
+        risk_free_rate: Annual risk-free rate (decimal).
+
+    Returns:
+        The fields of :class:`~backend.api.analytics.schemas.PortfolioHealthResponse`.
+
+    Raises:
+        ValueError: On inconsistent weights or too short an overlap (fewer than 20 prices).
+    """
     if len(tickers) != len(weights):
         raise ValueError("tickers and weights must have the same length")
 
@@ -285,6 +329,35 @@ def run_pca_risk(
     n_components: int,
     top_loadings: int,
 ) -> dict[str, Any]:
+    """Eigen-decomposition of portfolio risk (PCA of the covariance or correlation matrix).
+
+    The annualised covariance matrix :math:`\\Sigma` (or the correlation matrix) is
+    diagonalised; the portfolio variance splits exactly as
+    :math:`\\sigma_p^2 = \\sum_i \\lambda_i y_i^2` with :math:`y = V^\\top w` (vol-scaled
+    weights in correlation mode). For each component: explained share of the matrix
+    variance, contribution to *your* variance, loadings and a plain-English reading.
+    Also: per-asset marginal / total risk contributions, effective number of bets
+    (exponential of the entropy of the contributions), diversification ratio and condition
+    number. See :doc:`/methodology/pca`.
+
+    Args:
+        tickers: At least 2 Yahoo symbols.
+        weights: Non-negative weights, or ``None`` for equal weights.
+        lookback_period: Window ending today: ``1M``, ``3M``, ``6M``, ``1Y``, ``2Y``, ``3Y``,
+            ``5Y`` or ``10Y`` (anything else means ``3Y``).
+        auto_adjust: Adjusted (``True``) or raw closes.
+        return_mode: ``"log"`` or ``"arith"`` returns.
+        matrix_type: ``"covariance"`` or ``"correlation"``.
+        n_components: Number of components detailed in the response.
+        top_loadings: Number of tickers named on each side of a component.
+
+    Returns:
+        The fields of :class:`~backend.api.analytics.schemas.PCARiskResponse`.
+
+    Raises:
+        ValueError: On invalid weights, too short an overlap (fewer than 30 prices) or a
+            degenerate matrix.
+    """
     if len(tickers) < 2:
         raise ValueError("At least 2 tickers are required to run a PCA risk decomposition")
 
@@ -531,6 +604,31 @@ def run_portfolio_regression(
     frequency: str,
     base_currency: str,
 ) -> dict[str, Any]:
+    """Regression of a fixed-weight portfolio on a benchmark (single-factor model).
+
+    Every series is converted to ``base_currency``
+    (:func:`~backend.api.analytics.market_data.convert_close_to_base`) so that FX moves do
+    not end up in the residual. Returns are daily, or weekly (Friday closes). Computes
+    alpha (with t-stat and p-value), beta, R², systematic / idiosyncratic volatility,
+    tracking error and information ratio, a rolling beta / R² and the beta of each holding
+    (whose weighted sum is the portfolio beta). See :doc:`/methodology/regression`.
+
+    Args:
+        tickers: Yahoo symbols.
+        weights: Non-negative weights, same length (renormalised).
+        benchmark: Yahoo symbol of the benchmark, e.g. ``URTH`` (MSCI World ETF).
+        lookback_period: Window ending today: ``1M``, ``3M``, ``6M``, ``1Y``, ``2Y``, ``3Y``,
+            ``5Y`` or ``10Y`` (anything else means ``3Y``).
+        auto_adjust: Adjusted (``True``) or raw closes.
+        frequency: ``"daily"`` or ``"weekly"`` returns.
+        base_currency: ISO code of the common currency.
+
+    Returns:
+        The fields of :class:`~backend.api.analytics.schemas.PortfolioRegressionResponse`.
+
+    Raises:
+        ValueError: On invalid weights, an unknown benchmark or fewer than 20 returns.
+    """
     if len(tickers) != len(weights):
         raise ValueError("tickers and weights must have the same length")
 

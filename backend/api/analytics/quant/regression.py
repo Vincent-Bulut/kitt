@@ -2,12 +2,36 @@
 
 import numpy as np
 
+#: Periods per year of each regression frequency.
 REGRESSION_ANNUALIZATION = {"daily": 252.0, "weekly": 52.0}
+#: Window of the rolling beta / R², in periods.
 REGRESSION_ROLLING_WINDOW = {"daily": 63, "weekly": 26}  # ~ one quarter / half a year
 
 
 def ols_simple(x: np.ndarray, y: np.ndarray) -> dict[str, float]:
-    """OLS of y = alpha + beta * x + e, with classical standard errors."""
+    r"""Simple OLS regression :math:`y = \alpha + \beta x + \varepsilon` with classical standard errors.
+
+    .. math::
+
+        \hat\beta = \frac{S_{xy}}{S_{xx}}, \quad \hat\alpha = \bar y - \hat\beta \bar x, \quad
+        R^2 = 1 - \frac{SSE}{S_{yy}}
+
+        s^2 = \frac{SSE}{n-2}, \quad
+        se(\hat\beta) = \sqrt{\frac{s^2}{S_{xx}}}, \quad
+        se(\hat\alpha) = \sqrt{s^2\left(\frac{1}{n} + \frac{\bar x^2}{S_{xx}}\right)}
+
+    Args:
+        x: Regressor (benchmark returns).
+        y: Response (portfolio or asset returns), same length.
+
+    Returns:
+        A dict with ``alpha``, ``beta``, ``r_squared``, ``adj_r_squared``, ``se_alpha``,
+        ``se_beta``, ``resid_std`` (:math:`s`) and ``dof`` (:math:`n-2`). ``alpha`` is per
+        period (not annualised).
+
+    Raises:
+        ValueError: If ``x`` has zero variance.
+    """
     n = len(x)
     x_mean, y_mean = float(np.mean(x)), float(np.mean(y))
     sxx = float(np.sum((x - x_mean) ** 2))

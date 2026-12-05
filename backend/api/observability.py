@@ -16,12 +16,15 @@ from contextvars import ContextVar
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+#: Id of the request being served, injected into every log record (``-`` outside requests).
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 
 log = logging.getLogger("backend.api")
 
 
 class _RequestIdFilter(logging.Filter):
+    """Add the current :data:`request_id_var` to each record as ``record.request_id``."""
+
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = request_id_var.get()
         return True
@@ -44,6 +47,16 @@ class _DowngradeLibraryErrors(logging.Filter):
 
 
 def configure_logging() -> None:
+    """Replace the root logging handlers with a single logfmt handler on stderr.
+
+    Records look like::
+
+        ts=2026-01-05 10:12:00,123 level=INFO logger=backend.api request_id=3f2a9c1d0b7e msg=method=GET path="/health" status=200 duration_ms=1
+
+    The level comes from the ``LOG_LEVEL`` environment variable (default ``INFO``).
+    yfinance errors about unknown tickers are downgraded to WARNING
+    (see :class:`_DowngradeLibraryErrors`). Called once, when :mod:`backend.api.main` is imported.
+    """
     handler = logging.StreamHandler()
     handler.addFilter(_DowngradeLibraryErrors())
     handler.addFilter(_RequestIdFilter())
@@ -58,6 +71,18 @@ def configure_logging() -> None:
 
 
 def install(app: FastAPI) -> None:
+    """Install the request-logging middleware and the catch-all exception handler.
+
+    * Middleware: reuses the client's ``X-Request-ID`` header or generates a 12-hex-digit
+      id, stores it in :data:`request_id_var`, logs one line per request (method, path,
+      status, duration) and echoes the id in the ``X-Request-ID`` response header.
+    * Exception handler: any exception not turned into an HTTP response is logged with
+      its traceback and answered with ``500 {"detail": "Internal server error",
+      "request_id": ...}`` — the exception text never reaches the client.
+
+    Args:
+        app: The FastAPI application.
+    """
     @app.middleware("http")
     async def log_requests(request: Request, call_next):
         request_id = request.headers.get("x-request-id") or uuid.uuid4().hex[:12]

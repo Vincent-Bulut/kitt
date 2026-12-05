@@ -1,4 +1,8 @@
-"""Principal component analysis of the covariance / correlation matrix."""
+"""Principal component analysis of the covariance / correlation matrix.
+
+Helpers of :func:`backend.api.analytics.services.portfolio.run_pca_risk`; see
+:doc:`/methodology/pca` for the variance decomposition they support.
+"""
 
 import numpy as np
 
@@ -19,8 +23,19 @@ import numpy as np
 
 
 def pc_sign_normalized(vec: np.ndarray) -> np.ndarray:
-    """Eigenvectors are sign-arbitrary. Orient so the dominant direction is positive,
-    which makes 'all loadings same sign' readable as a common market move."""
+    """Orient an eigenvector so that its dominant direction is positive.
+
+    Eigenvectors are only defined up to their sign. The vector is flipped so that the sum
+    of its loadings is positive, which makes "all loadings of the same sign" readable as a
+    common market move. For a balanced spread (sum ≈ 0) the largest absolute loading is
+    made positive instead.
+
+    Args:
+        vec: Eigenvector.
+
+    Returns:
+        ``vec`` or ``-vec``.
+    """
     s = float(np.sum(vec))
     if abs(s) > 1e-9:
         return vec if s > 0 else -vec
@@ -37,6 +52,25 @@ def pc_interpretation(
     top_neg: list[str],
     index: int,
 ) -> str:
+    """Plain-English reading of a principal component, shown in the UI.
+
+    The first sentence classifies the component: a common direction (all loadings of the
+    same sign; for PC1, the undiversifiable market risk) or a spread between the
+    ``top_pos`` and ``top_neg`` assets. The second sentence weighs it by its share of the
+    *portfolio* variance, and flags components that are large in the market but netted out
+    by the weights.
+
+    Args:
+        vec: Sign-normalised eigenvector.
+        explained_ratio: Share of the matrix variance carried by the component.
+        contribution_pct: Share of the portfolio variance carried by the component.
+        top_pos: Assets with the largest positive loadings.
+        top_neg: Assets with the largest negative loadings.
+        index: 1-based component number.
+
+    Returns:
+        One or two sentences.
+    """
     n_pos = int(np.sum(vec > 1e-6))
     n_neg = int(np.sum(vec < -1e-6))
     dominant = top_pos or top_neg

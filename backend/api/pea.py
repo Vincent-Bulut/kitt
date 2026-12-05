@@ -17,8 +17,10 @@ import requests
 
 BASE_URL = "https://live.euronext.com"
 DEFAULT_ETF_LIST_URL = f"{BASE_URL}/fr/products/etfs/list"
+#: Rows requested per call to the Euronext JSON gateway.
 PAGE_SIZE = 100
 
+#: Browser-like headers, since Euronext rejects requests without a user agent.
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -31,6 +33,20 @@ HEADERS = {
 
 @dataclass
 class PeaEtf:
+    """One Euronext listing of a PEA-eligible ETF.
+
+    Attributes:
+        name: Fund name.
+        isin: ISIN (upper case).
+        symbol: Euronext trading symbol (not necessarily the Yahoo ticker).
+        mic: Market identifier code of the venue, e.g. ``XPAR``.
+        market: Venue name, e.g. ``Euronext Paris``.
+        currency: Trading currency, ``None`` when no price is displayed.
+        last_price: Last traded price.
+        last_trade: Time of the last trade, as displayed.
+        url: Market-information page of the listing.
+    """
+
     name: str
     isin: str
     symbol: str
@@ -43,12 +59,19 @@ class PeaEtf:
 
 
 def strip_tags(value: str) -> str:
+    """Remove HTML tags, unescape entities and collapse whitespace."""
     value = re.sub(r"<[^>]+>", " ", value)
     return re.sub(r"\s+", " ", html.unescape(value)).strip()
 
 
 def parse_number(value: str) -> float | None:
-    """Parse a French-formatted number such as '1 234,56'."""
+    """Parse a French-formatted number such as ``'1 234,56'``.
+
+    Regular, non-breaking and narrow non-breaking spaces are ignored as thousands separators.
+
+    Returns:
+        The number, or ``None`` if ``value`` is not numeric (e.g. ``'-'``).
+    """
     cleaned = re.sub(r"[\s  ]", "", value).replace(",", ".")
     try:
         return float(cleaned)
@@ -57,7 +80,19 @@ def parse_number(value: str) -> float | None:
 
 
 def discover_gateway_url(session: requests.Session, list_url: str) -> str:
-    """Read the JSON data endpoint from the page's drupalSettings."""
+    """Find the URL of the JSON endpoint that feeds the ETF list page.
+
+    Args:
+        session: HTTP session (keeps Euronext cookies between calls).
+        list_url: URL of the ETF list page.
+
+    Returns:
+        Absolute URL of the ``jsongateway`` declared in the page's ``drupalSettings``.
+
+    Raises:
+        RuntimeError: If the page layout changed and the setting cannot be found.
+        requests.HTTPError: On a non-2xx response.
+    """
     response = session.get(list_url, timeout=30)
     response.raise_for_status()
 
@@ -77,6 +112,19 @@ def discover_gateway_url(session: requests.Session, list_url: str) -> str:
 
 
 def fetch_page(session: requests.Session, gateway_url: str, referer: str, start: int, length: int) -> dict:
+    """Fetch one page of PEA-eligible ETFs from the DataTables JSON gateway.
+
+    Args:
+        session: HTTP session.
+        gateway_url: URL returned by :func:`discover_gateway_url`.
+        referer: The list page URL (Euronext checks the ``Referer``).
+        start: Offset of the first row.
+        length: Number of rows.
+
+    Returns:
+        The DataTables payload: ``aaData`` (rows as lists of HTML cells) and
+        ``iTotalDisplayRecords`` (total number of rows).
+    """
     payload = {
         "draw": 1,
         "start": start,
@@ -96,10 +144,13 @@ def fetch_page(session: requests.Session, gateway_url: str, referer: str, start:
 
 
 def parse_row(row: list[str]) -> PeaEtf | None:
-    """Parse one DataTables row.
+    """Parse one DataTables row into a :class:`PeaEtf`.
 
-    Columns: name/link, symbol, market, bid/ask, last price, % change,
-    last trade time.
+    Columns: name/link, symbol, market, bid/ask, last price, % change, last trade time.
+    ISIN and MIC are read from the product link (``/product/etfs/<ISIN>-<MIC>``).
+
+    Returns:
+        The listing, or ``None`` if the row has no recognisable product link.
     """
     link = re.search(r'href="([^"]+)"', row[0])
     if not link:
@@ -128,6 +179,22 @@ def parse_row(row: list[str]) -> PeaEtf | None:
 
 
 def scrape_pea_etfs(list_url: str = DEFAULT_ETF_LIST_URL, delay_seconds: float = 0.5) -> list[PeaEtf]:
+    """Scrape every PEA-eligible ETF listing from Euronext.
+
+    Pages through the JSON gateway :data:`PAGE_SIZE` rows at a time, pausing
+    ``delay_seconds`` between calls to stay polite.
+
+    Args:
+        list_url: URL of the Euronext ETF list page.
+        delay_seconds: Pause between two page requests.
+
+    Returns:
+        One :class:`PeaEtf` per listing (an ETF traded on several venues appears once per venue).
+
+    Raises:
+        requests.RequestException: On network errors or non-2xx responses.
+        RuntimeError: If the page layout is not recognised.
+    """
     session = requests.Session()
     session.headers.update(HEADERS)
 
@@ -153,6 +220,7 @@ def scrape_pea_etfs(list_url: str = DEFAULT_ETF_LIST_URL, delay_seconds: float =
 
 
 def to_csv(rows: list[PeaEtf]) -> str:
+    """Serialise listings to CSV, one column per :class:`PeaEtf` field, with a header row."""
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=[f.name for f in fields(PeaEtf)])
     writer.writeheader()

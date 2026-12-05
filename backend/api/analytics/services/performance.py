@@ -17,10 +17,12 @@ from backend.api.analytics.quant.returns import (
 from backend.api.analytics.schemas import PERIODS, ReturnMode, VolFrequency
 from backend.api.cache import TTLStore
 
-# 10-minute caches (key = tickers + dates + parameters)
+#: 10-minute caches (key = tickers + dates + parameters).
 PERF_CACHE = TTLStore(ttl=600, max_mb=16)
+#: Cache of :func:`run_drawdown` results (series can be large).
 DRAWDOWN_CACHE = TTLStore(ttl=600, max_mb=64)
 
+#: Cache of :func:`run_annualized_volatility` results.
 ANNVOL_CACHE = TTLStore(ttl=600, max_mb=8)
 
 
@@ -29,8 +31,24 @@ def yahoo_perf_asof(
     asof: str | None = None,
     auto_adjust: bool = True,
 ) -> pd.DataFrame:
-    """
-    Compute Yahoo Finance performance table as-of a given date.
+    """Trailing performance of one ticker as of a date (1D, 1W, 1M, YTD, 1Y, 3Y, 5Y).
+
+    Downloads 10 years of daily closes. The reference close is the last one on or before
+    ``asof`` (the latest one if ``asof`` is ``None``); each period compares it with the
+    last close on or before the reference date minus 1, 7, 30, 365, 1095 or 1825 calendar
+    days (1 January of the reference year for YTD).
+
+    Args:
+        ticker: Yahoo symbol.
+        asof: Reference date (``YYYY-MM-DD``) or ``None`` for the latest close.
+        auto_adjust: Adjusted (``True``) or raw closes.
+
+    Returns:
+        A one-row frame with columns ``Ticker``, ``AsOfRequested``, ``AsOfUsed``, ``Last``
+        and one column per period, in percent (``None`` when the history is too short).
+
+    Raises:
+        ValueError: If Yahoo has no data for the ticker or before ``asof``.
     """
 
     cache_key = (ticker, str(asof), auto_adjust)
@@ -84,6 +102,7 @@ def yahoo_perf_asof(
 
 
 def df_to_rows(df: pd.DataFrame) -> list[dict]:
+    """Convert :func:`yahoo_perf_asof` frames to :class:`~backend.api.analytics.schemas.YahooPerfRow` dicts."""
     rows = []
     for _, r in df.iterrows():
         rows.append({
@@ -102,6 +121,20 @@ def run_perf(
     auto_adjust: bool,
     format: str,
 ):
+    """Performance table of several tickers.
+
+    Args:
+        tickers: Yahoo symbols.
+        asof: Reference date or ``None`` for the latest close.
+        auto_adjust: Adjusted (``True``) or raw closes.
+        format: ``"json"`` or ``"csv"``.
+
+    Returns:
+        ``{"data": [...], "errors": {...}}`` (see
+        :class:`~backend.api.analytics.schemas.YahooPerfResponse`), or a CSV
+        :class:`~fastapi.responses.StreamingResponse` (one column per period) when
+        ``format == "csv"``.
+    """
     data: list[dict] = []
     errors: dict[str, str] = {}
 
@@ -144,8 +177,23 @@ def yahoo_arithmetic_return(
     end_date: str,
     auto_adjust: bool = True,
 ) -> pd.DataFrame:
-    """
-    Compute arithmetic return between start_date and end_date (inclusive logic by nearest previous close).
+    """Arithmetic return of one ticker between two dates, in percent.
+
+    Both dates are anchored on the nearest close on or before them; the return is
+    ``(end_price / start_price - 1) * 100``.
+
+    Args:
+        ticker: Yahoo symbol.
+        start_date: Window start (``YYYY-MM-DD``), anchored on the nearest close on or before it.
+        end_date: Window end (``YYYY-MM-DD``), same rule.
+        auto_adjust: Adjusted (``True``) or raw closes.
+
+    Returns:
+        A one-row frame (``Ticker``, requested / used dates, ``StartPrice``, ``EndPrice``,
+        ``ArithmeticReturn``).
+
+    Raises:
+        ValueError: On invalid dates, missing data or a zero start price.
     """
     cache_key = ("arith_ret", ticker, start_date, end_date, auto_adjust)
     cached = PERF_CACHE.get(cache_key)
@@ -209,6 +257,7 @@ def yahoo_arithmetic_return(
 
 
 def df_to_return_rows(df: pd.DataFrame) -> list[dict]:
+    """Convert :func:`yahoo_arithmetic_return` frames to :class:`~backend.api.analytics.schemas.YahooReturnRow` dicts."""
     rows = []
     for _, r in df.iterrows():
         rows.append({
@@ -231,6 +280,19 @@ def run_arithmetic_return(
     auto_adjust: bool,
     format: str,
 ):
+    """Arithmetic returns of several tickers over the same window.
+
+    Args:
+        tickers: Yahoo symbols.
+        start_date: Window start (``YYYY-MM-DD``), anchored on the nearest close on or before it.
+        end_date: Window end (``YYYY-MM-DD``), same rule.
+        auto_adjust: Adjusted (``True``) or raw closes.
+        format: ``"json"`` or ``"csv"``.
+
+    Returns:
+        ``{"data": [...], "errors": {...}}`` (see
+        :class:`~backend.api.analytics.schemas.YahooReturnResponse`) or a CSV stream.
+    """
     data: list[dict] = []
     errors: dict[str, str] = {}
 
@@ -267,6 +329,23 @@ def run_cum_returns(
     auto_adjust: bool,
     format: str,
 ):
+    """Cumulative return paths of several tickers, downloaded in one Yahoo call.
+
+    Args:
+        tickers: Yahoo symbols.
+        start_date: Window start (``YYYY-MM-DD``), anchored on the nearest close on or before it.
+        end_date: Window end (``YYYY-MM-DD``), same rule.
+        auto_adjust: Adjusted (``True``) or raw closes.
+        format: ``"json"`` or ``"csv"`` (long format: ``date, ticker, cum_return``).
+
+    Returns:
+        ``{"data": [...], "errors": {...}}`` (see
+        :class:`~backend.api.analytics.schemas.YahooCumReturnsResponse`) or a CSV stream.
+        Not cached.
+
+    Raises:
+        ValueError: On invalid dates or if Yahoo returns no data at all.
+    """
     start_ts = utils.convert_to_timestamp(start_date)
     end_ts = utils.convert_to_timestamp(end_date)
     if start_ts is None or end_ts is None:
@@ -329,6 +408,7 @@ def run_cum_returns(
 
 
 def _serialize_dd_series(dd_df: pd.DataFrame) -> list[dict[str, Any]]:
+    """Convert a :func:`~backend.api.analytics.quant.drawdown.drawdown_series` frame to JSON points."""
     out = []
     for idx, row in dd_df.iterrows():
         out.append({
@@ -347,6 +427,25 @@ def run_drawdown(
     auto_adjust: bool,
     include_series: bool,
 ) -> dict[str, Any]:
+    """Drawdown analysis of several tickers: metrics, maximum drawdown path and episodes.
+
+    The window starts at the first close on or after ``start_date``. Tickers with fewer
+    than 5 prices are reported in ``errors``.
+
+    Args:
+        tickers: Yahoo symbols.
+        start_date: Window start (``YYYY-MM-DD``), anchored on the nearest close on or before it.
+        end_date: Window end (``YYYY-MM-DD``), same rule.
+        auto_adjust: Adjusted (``True``) or raw closes.
+        include_series: Also return the daily price / running max / drawdown series.
+
+    Returns:
+        ``{"data": [...], "errors": {...}}`` (see
+        :class:`~backend.api.analytics.schemas.YahooDrawdownResponse`).
+
+    Raises:
+        ValueError: On invalid dates or if Yahoo returns no data at all.
+    """
     start_ts = utils.convert_to_timestamp(start_date)
     end_ts = utils.convert_to_timestamp(end_date)
     if start_ts is None or end_ts is None:
@@ -409,6 +508,25 @@ def run_annualized_volatility(
     frequency: VolFrequency,
     return_mode: ReturnMode,
 ) -> dict[str, Any]:
+    """Per-period and annualised volatility of several tickers.
+
+    See :func:`~backend.api.analytics.quant.returns.compute_vols` for the computation.
+
+    Args:
+        tickers: Yahoo symbols.
+        start_date: Window start (``YYYY-MM-DD``), anchored on the nearest close on or before it.
+        end_date: Window end (``YYYY-MM-DD``), same rule.
+        auto_adjust: Adjusted (``True``) or raw closes.
+        frequency: ``"daily"``, ``"weekly"`` or ``"monthly"`` returns.
+        return_mode: ``"log"`` or ``"arith"``.
+
+    Returns:
+        ``{"data": [...], "errors": {...}}`` (see
+        :class:`~backend.api.analytics.schemas.YahooAnnVolResponse`).
+
+    Raises:
+        ValueError: On invalid dates or if Yahoo returns no data at all.
+    """
     start_ts = utils.convert_to_timestamp(start_date)
     end_ts = utils.convert_to_timestamp(end_date)
 

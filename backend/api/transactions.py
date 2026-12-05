@@ -1,3 +1,10 @@
+"""Transactions CRUD and the computed positions view.
+
+Positions are not stored: :func:`get_positions_view` rebuilds them on each call from the
+transactions of the portfolio, with weighted-average-cost accounting
+(:func:`_compute_position`) and the last Yahoo Finance closes (:func:`_fetch_last_prices`).
+"""
+
 from datetime import date as date_type
 
 import pandas as pd
@@ -24,6 +31,11 @@ def create_transaction(
     payload: schema.TransactionCreate,
     db: Session = Depends(get_db),
 ):
+    """Record a BUY or SELL in a portfolio.
+
+    The asset must exist in the referential (404 otherwise). ``amount`` defaults to
+    ``quantity * price`` and ``currency`` to the asset currency.
+    """
     portfolio = db.get(model.Portfolio, portfolio_id)
     if portfolio is None:
         raise HTTPException(status_code=404, detail="Portfolio not found.")
@@ -57,6 +69,7 @@ def create_transaction(
     response_model=list[schema.TransactionRead],
 )
 def list_transactions(portfolio_id: int, db: Session = Depends(get_db)):
+    """List the transactions of a portfolio in chronological order."""
     portfolio = db.get(model.Portfolio, portfolio_id)
     if portfolio is None:
         raise HTTPException(status_code=404, detail="Portfolio not found.")
@@ -70,6 +83,7 @@ def list_transactions(portfolio_id: int, db: Session = Depends(get_db)):
 
 @router.get("/transactions/{transaction_id}", response_model=schema.TransactionRead)
 def get_transaction(transaction_id: int, db: Session = Depends(get_db)):
+    """Return one transaction."""
     tx = db.get(model.Transaction, transaction_id)
     if tx is None:
         raise HTTPException(status_code=404, detail="Transaction not found.")
@@ -78,6 +92,7 @@ def get_transaction(transaction_id: int, db: Session = Depends(get_db)):
 
 @router.delete("/transactions/{transaction_id}")
 def delete_transaction(transaction_id: int, db: Session = Depends(get_db)):
+    """Delete one transaction."""
     tx = db.get(model.Transaction, transaction_id)
     if tx is None:
         raise HTTPException(status_code=404, detail="Transaction not found.")
@@ -91,10 +106,19 @@ def delete_transaction(transaction_id: int, db: Session = Depends(get_db)):
 # =============================================================
 
 def _fetch_last_prices(symbols: list[str]) -> tuple[dict[str, float], dict[str, str], date_type | None]:
-    """Return (prices, errors, asof_used).
+    """Fetch the latest close of each symbol in one Yahoo Finance call.
 
-    Uses yfinance.download for a multi-ticker single call. Picks the most
-    recent non-NaN close for each symbol.
+    Downloads the last five daily bars (adjusted closes) so that weekends and holidays
+    still yield a price, and keeps the most recent non-NaN close per symbol. Failures are
+    reported per symbol instead of raised.
+
+    Args:
+        symbols: Yahoo tickers.
+
+    Returns:
+        ``(prices, errors, asof_used)``: last close per symbol that has one, an error
+        message per symbol that has not, and the most recent date among the closes used
+        (``None`` if no price was found).
     """
     prices: dict[str, float] = {}
     errors: dict[str, str] = {}
@@ -179,16 +203,33 @@ def _fetch_last_prices(symbols: list[str]) -> tuple[dict[str, float], dict[str, 
 
 
 def _compute_position(transactions: list[model.Transaction]) -> dict:
-    """Weighted Average Cost (WAC) accumulator for a single (portfolio, symbol).
+    """Weighted-average-cost (WAC) accounting for the transactions of one (portfolio, symbol).
 
-    Returns: dict with current_qty, cost_basis, avg_cost, realized_pnl, total_fees, num_transactions.
+    Transactions are replayed in (date, id) order::
 
-    Convention:
-      BUY:  cost_basis += qty * price + fee; qty += qty;          fees += fee
-      SELL: realized   += (price - avg_cost) * qty - fee;
-            cost_basis -= avg_cost * qty;
-            qty        -= qty;
-            fees       += fee
+        BUY:  cost_basis += qty * price + fee
+              quantity   += qty
+        SELL: avg_cost    = cost_basis / quantity
+              realized   += (price - avg_cost) * qty - fee
+              cost_basis -= avg_cost * qty
+              quantity   -= qty
+
+    A SELL never changes the average cost of the remaining units. Selling more than
+    is held (or selling with no position) books the excess as realised P&L at a zero
+    cost basis and lets the quantity go negative.
+
+    Args:
+        transactions: Transactions of a single symbol, in any order.
+
+    Returns:
+        A dict with ``current_qty``, ``cost_basis`` (0 when the position is closed),
+        ``avg_cost`` (``None`` when closed), ``realized_pnl``, ``total_fees`` and
+        ``num_transactions``.
+
+    Example:
+        Buy 10 @ 100 with a 5 fee, then sell 4 @ 120 with a 2 fee: the average cost is
+        100.5, the realised P&L ``(120 - 100.5) * 4 - 2 = 76`` and the remaining cost
+        basis ``6 * 100.5 = 603``.
     """
     qty = 0.0
     cost_basis = 0.0
@@ -236,6 +277,13 @@ def _compute_position(transactions: list[model.Transaction]) -> dict:
     response_model=schema.PositionViewResponse,
 )
 def get_positions_view(portfolio_id: int, db: Session = Depends(get_db)):
+    """Compute the current positions of a portfolio from its transactions.
+
+    For each traded asset: quantity, weighted-average cost, cost basis, last market
+    price, market value, weight, realised / unrealised P&L, fees and estimated annual
+    TER cost. Rows are sorted by decreasing market value. Prices come from Yahoo Finance;
+    an asset without a price keeps its accounting figures and reports ``price_error``.
+    """
     portfolio = db.get(model.Portfolio, portfolio_id)
     if portfolio is None:
         raise HTTPException(status_code=404, detail="Portfolio not found.")

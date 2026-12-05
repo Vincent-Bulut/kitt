@@ -7,6 +7,7 @@ import pandas as pd
 
 from backend.api.analytics.schemas import ReturnMode, VolFrequency
 
+#: Periods per year used to annualise a volatility.
 _ANNUALIZATION = {
     "daily": 252.0,
     "weekly": 52.0,
@@ -15,8 +16,18 @@ _ANNUALIZATION = {
 
 
 def nearest_prev_price(series: pd.Series, target: pd.Timestamp) -> tuple[float | None, pd.Timestamp | None]:
-    """
-    Returns (price, date) for the last available price <= target.
+    """Find the last available price on or before ``target``.
+
+    This "nearest previous close" rule anchors every window of the analytics: a start or
+    end date falling on a weekend or holiday uses the previous trading day.
+
+    Args:
+        series: Prices indexed by a sorted DatetimeIndex.
+        target: Requested date.
+
+    Returns:
+        ``(price, date)`` of that observation, or ``(None, None)`` if there is no price
+        on or before ``target``.
     """
     s = series.loc[:target].dropna()
     if s.empty:
@@ -31,9 +42,24 @@ def cumulative_returns_series_from_prices(
     start_ts: pd.Timestamp,
     end_ts: pd.Timestamp
 ) -> tuple[pd.Timestamp, float, pd.Series]:
-    """
-    Return (start_used_date, base_price, cum_return_series_decimal).
-    cum_return_series is indexed by date, values in decimal (0.10 = +10%).
+    r"""Cumulative return path from the nearest close on or before ``start_ts``.
+
+    .. math:: R_t = \frac{P_t}{P_{t_0}} - 1
+
+    where :math:`t_0` is the last trading day on or before ``start_ts``.
+
+    Args:
+        prices: Close prices indexed by date.
+        start_ts: Requested start date.
+        end_ts: Requested end date (inclusive).
+
+    Returns:
+        ``(start_used, base_price, cum)``: the anchor date :math:`t_0`, the anchor price
+        :math:`P_{t_0}` and the cumulative returns from :math:`t_0` to ``end_ts`` as decimals
+        (``0.10`` = +10 %), starting at 0.
+
+    Raises:
+        ValueError: If there is no price on or before ``start_ts``.
     """
     s = prices.dropna().copy()
     s.index = pd.to_datetime(s.index).tz_localize(None)
@@ -59,12 +85,33 @@ def compute_vols(
     frequency: VolFrequency,
     return_mode: ReturnMode,
 ) -> dict[str, Any]:
-    """
-    - Find start_used/end_used using nearest previous available price (<= requested dates)
-    - Compute returns inside [start_used, end_used]
-    - Compute BOTH:
-        * volatility_period (std of returns)
-        * annualized_volatility
+    r"""Volatility of a price series over a window, per period and annualised.
+
+    Both ends of the window are anchored on the nearest close on or before the requested
+    dates. Returns are computed inside that window, either log
+    (:math:`r_t = \ln P_t - \ln P_{t-1}`) or arithmetic (:math:`r_t = P_t / P_{t-1} - 1`), and
+
+    .. math::
+
+        \sigma_{period} = \operatorname{std}(r), \qquad
+        \sigma_{ann} = \sigma_{period} \sqrt{N}
+
+    with the sample standard deviation (``ddof=1``) and :math:`N` = 252, 52 or 12 for
+    daily, weekly or monthly prices.
+
+    Args:
+        prices: Closes sampled at ``frequency``.
+        start_ts: Requested start date.
+        end_ts: Requested end date.
+        frequency: Sampling frequency of ``prices``.
+        return_mode: ``"log"`` or ``"arith"``.
+
+    Returns:
+        A dict with ``start_used``, ``end_used`` (timestamps), ``observations`` (number of
+        returns), ``volatility_period`` and ``annualized_volatility`` (decimals).
+
+    Raises:
+        ValueError: If an anchor is missing or the window holds fewer than 3 prices.
     """
     s = prices.dropna().copy()
     s.index = pd.to_datetime(s.index).tz_localize(None)

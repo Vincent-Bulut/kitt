@@ -142,6 +142,19 @@ yfinance's shared-state race with parallel requests and check that results never
 frontend build, and replays the migrations on PostgreSQL (upgrade, `alembic check` for drift against
 the models, downgrade / upgrade round trip) on every push.
 
+## Documentation
+
+The backend has a Sphinx documentation in `backend/docs/`: architecture and development rules,
+the methodology behind every metric (formulas, conventions, limits), the list of HTTP endpoints
+generated from the FastAPI app, and an API reference built from the docstrings.
+
+```bash
+make docs        # HTML in backend/docs/_build/html
+make docs-live   # build and serve on http://localhost:8001
+```
+
+CI builds it with warnings treated as errors and publishes the HTML as a build artifact.
+
 ## Known limitations & roadmap
 
 This is a personal project used as a sandbox for portfolio analytics. Next steps:

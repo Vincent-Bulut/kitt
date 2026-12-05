@@ -22,4 +22,21 @@ _LEVERAGED_OR_INVERSE = re.compile(
 
 
 def is_leveraged_or_inverse(name: str | None) -> bool:
+    """Tell whether an instrument name denotes a leveraged or inverse product.
+
+    Matches multipliers such as ``(2x)`` / ``(-1x)``, and the words *inverse*,
+    *leverage(d)*, *LevDAX*, *bear* and *daily short* / *short daily*, case-insensitively.
+
+    Args:
+        name: Instrument name from the referential; ``None`` or empty means unknown.
+
+    Returns:
+        ``True`` for a leveraged / inverse product, ``False`` otherwise (including unknown names).
+
+    Example:
+        >>> is_leveraged_or_inverse("Amundi CAC 40 Daily (-2x) Inverse")
+        True
+        >>> is_leveraged_or_inverse("Amundi MSCI World")
+        False
+    """
     return bool(name) and _LEVERAGED_OR_INVERSE.search(name) is not None

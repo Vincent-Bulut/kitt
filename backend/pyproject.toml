@@ -25,6 +25,13 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.4",
 ]
+docs = [
+    "autodoc-pydantic>=2.2.0",
+    "furo>=2025.12.19",
+    "myst-parser>=5.2.0",
+    "sphinx>=9.1.1",
+    "sphinx-copybutton>=0.5.2",
+]
 
 [tool.ruff]
 target-version = "py312"

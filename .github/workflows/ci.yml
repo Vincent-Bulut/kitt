@@ -61,6 +61,24 @@ jobs:
           uv run --project backend alembic -c backend/alembic.ini downgrade base
           uv run --project backend alembic -c backend/alembic.ini upgrade head
 
+  docs:
+    name: Backend documentation (Sphinx)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - name: Install dependencies
+        run: uv sync --project backend --locked --group docs
+      - name: Build (warnings are errors)
+        run: uv run --project backend --group docs sphinx-build -W --keep-going backend/docs backend/docs/_build/html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-docs
+          path: backend/docs/_build/html
+
   frontend:
     name: Frontend (build)
     runs-on: ubuntu-latest

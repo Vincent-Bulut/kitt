@@ -1,3 +1,12 @@
+"""FastAPI application: CORS, observability, routers and health check.
+
+Run locally from the project root::
+
+    uv run --project backend --env-file backend/.env uvicorn backend.api.main:api --reload
+
+In Docker, uvicorn serves this module behind nginx with ``--root-path /api``.
+"""
+
 import os
 
 from fastapi import FastAPI
@@ -11,13 +20,15 @@ from backend.api.transactions import router as transactions_router
 
 observability.configure_logging()
 
+#: The ASGI application served by uvicorn.
 api = FastAPI(
     title="KITT API",
     description="Portfolio management and quantitative analytics API.",
     version="0.1.0",
 )
 
-# Comma-separated list of allowed origins, e.g. "http://localhost:5173,http://localhost"
+#: Origins allowed by CORS, parsed from the comma-separated ``CORS_ORIGINS`` variable.
+#: Only needed when the frontend is not served from the same origin as the API.
 CORS_ORIGINS = [
     origin.strip()
     for origin in os.environ.get("CORS_ORIGINS", "http://localhost:5173,http://localhost").split(",")
@@ -42,4 +53,8 @@ api.include_router(transactions_router)
 
 @api.get("/health", tags=["HEALTH"])
 def health():
+    """Liveness probe used by the Docker healthcheck: always ``{"status": "ok"}``.
+
+    It does not touch the database or Yahoo Finance.
+    """
     return {"status": "ok"}

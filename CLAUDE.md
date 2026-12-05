@@ -32,6 +32,10 @@ uv run --project backend --env-file backend/.env alembic -c backend/alembic.ini 
 # Lint / tests
 uv run --project backend ruff check backend
 uv run --project backend pytest
+
+# Documentation (Sphinx, sources in backend/docs, output in backend/docs/_build/html)
+make docs        # = uv run --project backend --group docs sphinx-build -W --keep-going backend/docs backend/docs/_build/html
+make docs-live   # build + serve on http://localhost:8001
 ```
 
 The backend must be run from the **project root** (not from `backend/`) because imports use the `backend.api.*` package path and `PYTHONPATH` is set to `/app` in Docker. Nothing in the code loads `.env` files: variables come from `--env-file` locally and from the `environment` section of Docker Compose.
@@ -84,6 +88,7 @@ Images: the API image (`backend/Dockerfile`) is built from the project root with
   - `transactions.py` — Transaction CRUD and the computed positions view (weighted-average cost, P&L) (`/portfolios/{id}/…`, `/transactions/…`)
 - **DB layer**: SQLAlchemy ORM. `database.py` builds the connection URL from `DATABASE_USER/PASSWORD/HOST/PORT/NAME` (defaults: `localhost:5433`, the dev DB); Docker Compose overrides them to target the `postgres` service. Models live in `model.py` (Portfolio → Positions → Assets). Pydantic schemas in `schema.py`.
 - **`utils.py`**: single helper `convert_to_timestamp()` used across analytics routes to normalise date strings.
+- **Documentation** (`backend/docs/`): Sphinx + Furo, `docs` dependency group (not in `dev` nor in the image). `guide/` and `methodology/` are hand-written, `reference/` is autodoc from **Google-style docstrings** (napoleon); Pydantic models via autodoc-pydantic; the HTTP endpoint list is generated from the FastAPI app by `docs/_ext/kitt_endpoints.py`. Document constants and model fields with `#:` comments (first line without a `Word: ...` pattern, napoleon reads it as a type), use `r"""` for LaTeX. A new module needs an `automodule` entry in `docs/reference/`; a new metric a section in `docs/methodology/`. CI builds with `-W`.
 - **Tests** (`backend/tests/`): pure-function tests for analytics/positions/PEA parsing and HTTP tests that mount routers on a FastAPI app with `get_db` overridden to in-memory SQLite (no Postgres needed; migrations are exercised by the `migrations` CI job instead). Ruff and pytest config live in `backend/pyproject.toml`; CI is `.github/workflows/ci.yml`.
 
 ### Frontend (`frontend/`)

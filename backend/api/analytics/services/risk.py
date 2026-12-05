@@ -14,10 +14,13 @@ from backend.api.analytics.quant.simulation import business_dates_forward, simul
 from backend.api.analytics.schemas import ReturnMode
 from backend.api.cache import TTLStore
 
+#: Cache of :func:`run_var_es` results.
 RISK_CACHE = TTLStore(ttl=600, max_mb=32)
 
+#: Cache of :func:`run_monte_carlo` results.
 MC_CACHE = TTLStore(ttl=600, max_mb=32)
 
+#: Cache of :func:`run_portfolio_var_es` results.
 PORTVAR_CACHE = TTLStore(ttl=600, max_mb=16)
 
 
@@ -29,6 +32,26 @@ def run_var_es(
     return_mode: ReturnMode,
     confidence_levels: list[float],
 ) -> dict[str, Any]:
+    """One-day VaR and ES of each ticker, with six estimators per confidence level.
+
+    Daily returns are computed between the anchored window ends; at least 10 prices and
+    10 returns are required per ticker.
+
+    Args:
+        tickers: Yahoo symbols.
+        start_date: Window start (``YYYY-MM-DD``), anchored on the nearest close on or before it.
+        end_date: Window end (``YYYY-MM-DD``), same rule.
+        auto_adjust: Adjusted (``True``) or raw closes.
+        return_mode: ``"arith"`` or ``"log"`` returns.
+        confidence_levels: Levels strictly between 0.5 and 1.
+
+    Returns:
+        ``{"data": [...], "errors": {...}}`` (see
+        :class:`~backend.api.analytics.schemas.YahooVaREsResponse`).
+
+    Raises:
+        ValueError: On invalid dates or confidence levels, or if Yahoo returns no data.
+    """
     start_ts = utils.convert_to_timestamp(start_date)
     end_ts = utils.convert_to_timestamp(end_date)
     if start_ts is None or end_ts is None:
@@ -120,6 +143,31 @@ def run_monte_carlo(
     n_sample_paths: int,
     initial_value: float,
 ) -> dict[str, Any]:
+    """Monte Carlo projection of a portfolio under a multivariate GBM.
+
+    Daily log-return means and covariance are estimated on the overlapping history of the
+    holdings (at least 30 prices), then
+    :func:`~backend.api.analytics.quant.simulation.simulate_gbm_paths` simulates the
+    portfolio from today. Missing tickers are dropped and the weights renormalised.
+
+    Args:
+        tickers: Yahoo symbols of the holdings.
+        weights: Non-negative weights (renormalised to sum to 1).
+        horizon_days: Business days to simulate.
+        n_simulations: Number of paths.
+        lookback_period: Window ending today: ``1M``, ``3M``, ``6M``, ``1Y``, ``2Y``, ``3Y``,
+            ``5Y`` or ``10Y`` (anything else means ``3Y``).
+        auto_adjust: Adjusted (``True``) or raw closes.
+        seed: Random seed (the same request gives the same result).
+        n_sample_paths: Number of individual paths returned for display.
+        initial_value: Portfolio value today.
+
+    Returns:
+        The fields of :class:`~backend.api.analytics.schemas.MonteCarloResponse`.
+
+    Raises:
+        ValueError: On inconsistent weights or insufficient history.
+    """
     if len(tickers) != len(weights):
         raise ValueError("tickers and weights must have the same length")
 
@@ -251,6 +299,39 @@ def run_portfolio_var_es(
     horizon_days: int,
     portfolio_value: float | None,
 ) -> dict[str, Any]:
+    """Portfolio VaR / ES over a horizon, with its decomposition by holding.
+
+    Steps:
+
+    1. Daily arithmetic returns on the overlapping history of the holdings (tickers
+       without data are dropped, weights renormalised; equal weights by default).
+    2. Overlapping ``horizon_days`` returns
+       (:func:`~backend.api.analytics.quant.risk.overlapping_horizon_returns`); the
+       portfolio return is their weighted sum (fixed weights over the horizon).
+    3. The six estimators of :func:`~backend.api.analytics.quant.risk.es_summary` on the
+       portfolio returns, at each confidence level.
+    4. Decompositions: Gaussian component VaR (Euler allocation, sums to the Gaussian VaR),
+       historical component ES (mean asset return on the portfolio's tail days, sums to
+       the historical ES), standalone VaRs and diversification benefit, and a count of
+       Gaussian VaR breaches as a normality check.
+
+    Args:
+        tickers: Yahoo symbols of the holdings.
+        weights: Non-negative weights, or ``None`` for equal weights.
+        lookback_period: Window ending today: ``1M``, ``3M``, ``6M``, ``1Y``, ``2Y``, ``3Y``,
+            ``5Y`` or ``10Y`` (anything else means ``3Y``).
+        auto_adjust: Adjusted (``True``) or raw closes.
+        confidence_levels: Levels strictly between 0.5 and 1 (deduplicated and sorted).
+        horizon_days: Horizon of the VaR, in trading days.
+        portfolio_value: If given, every loss is also expressed in currency.
+
+    Returns:
+        The fields of :class:`~backend.api.analytics.schemas.PortfolioVaREsResponse`,
+        including warnings when the tail estimate rests on few observations.
+
+    Raises:
+        ValueError: On invalid inputs or insufficient history (fewer than 20 horizon returns).
+    """
     if not tickers:
         raise ValueError("At least one ticker is required")
 

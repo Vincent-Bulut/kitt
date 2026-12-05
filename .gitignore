@@ -11,6 +11,7 @@ __pycache__/
 .ruff_cache/
 .coverage
 htmlcov/
+backend/docs/_build/
 
 # Local / IDE
 .idea/
@@ -19,8 +20,8 @@ htmlcov/
 /notes.txt
 *.ipynb
 
-# Local working files
-docs
+# Local working files (root docs/ only: backend/docs is the Sphinx documentation)
+/docs
 backend/input
 
 # LLM context dumps

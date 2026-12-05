@@ -1,3 +1,13 @@
+"""Database engine, session factory and commit helper.
+
+The connection URL is built from the ``DATABASE_*`` environment variables. Their defaults
+target the development database started by ``docker-compose.dev.yml`` (``localhost:5433``);
+Docker Compose overrides them to reach the ``postgres`` service.
+
+The engine is created at import time but does not connect until first use, so importing
+this module (in tests, Alembic or the documentation build) needs no running database.
+"""
+
 import logging
 import os
 
@@ -14,12 +24,23 @@ DB_HOST = os.environ.get("DATABASE_HOST", "localhost")
 DB_PORT = os.environ.get("DATABASE_PORT", "5433")
 DB_NAME = os.environ.get("DATABASE_NAME", "kitt")
 
+#: SQLAlchemy URL assembled from the ``DATABASE_*`` variables.
 SQLALCHEMY_DATABASE_URL = f"postgresql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 
+#: Process-wide engine (connection pool). Connects lazily.
 engine = create_engine(SQLALCHEMY_DATABASE_URL)
+#: Session factory used by :func:`get_db` and :mod:`backend.migrate`.
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def get_db():
+    """FastAPI dependency yielding a SQLAlchemy session, closed after the request.
+
+    Declare it with ``db: Session = Depends(get_db)``. Tests override it with an in-memory
+    SQLite session (``api.dependency_overrides[get_db] = ...``).
+
+    Yields:
+        A new :class:`~sqlalchemy.orm.Session` bound to :data:`engine`.
+    """
     db = SessionLocal()
     try:
         yield db
@@ -28,7 +49,20 @@ def get_db():
 
 
 def commit_or_conflict(db: Session) -> None:
-    """Commit; a constraint violation becomes a 409 with a generic message (details only in the logs)."""
+    """Commit the session, turning constraint violations into an HTTP 409.
+
+    A unique / foreign-key / check constraint violation is rolled back and reported to the
+    client with a generic message; the database error itself only goes to the logs (it
+    may reveal schema details). Any other SQLAlchemy error is rolled back and re-raised,
+    so the generic 500 handler of :mod:`backend.api.observability` deals with it.
+
+    Args:
+        db: The session to commit.
+
+    Raises:
+        fastapi.HTTPException: 409 on :class:`~sqlalchemy.exc.IntegrityError`.
+        sqlalchemy.exc.SQLAlchemyError: Any other database error, after rollback.
+    """
     try:
         db.commit()
     except IntegrityError as e:

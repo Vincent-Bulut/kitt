@@ -5,12 +5,21 @@ import pandas as pd
 
 
 def business_dates_forward(start: pd.Timestamp, n_steps: int) -> list[str]:
-    """Returns n_steps+1 business-day dates starting from `start` inclusive."""
+    """Business-day calendar of a simulation.
+
+    Args:
+        start: First date (the valuation date, step 0).
+        n_steps: Number of simulated steps.
+
+    Returns:
+        ``n_steps + 1`` ISO dates, Monday to Friday, starting at ``start`` (rolled forward
+        to a business day). Exchange holidays are ignored.
+    """
     idx = pd.bdate_range(start=start, periods=n_steps + 1)
     return [d.date().isoformat() for d in idx]
 
 
-# Max number of floats per per-asset intermediate array (~32 MB)
+#: Max number of floats per intermediate per-asset array (~32 MB).
 _CHUNK_ELEMENTS = 4_000_000
 
 
@@ -23,9 +32,36 @@ def simulate_gbm_paths(
     seed: int,
     initial_value: float,
 ) -> np.ndarray:
-    """
-    Multivariate GBM. mu and cov are DAILY log-return parameters.
-    Returns: portfolio paths array, shape (n_sims, horizon + 1).
+    r"""Simulate portfolio value paths under a multivariate geometric Brownian motion.
+
+    Asset log-returns are i.i.d. normal with daily mean :math:`\mu` and covariance
+    :math:`\Sigma`. Shocks are correlated with a Cholesky factor :math:`L`
+    (:math:`LL^\top = \Sigma`, eigen-decomposition fallback if :math:`\Sigma` is not
+    positive definite), and the drift is Itô-corrected:
+
+    .. math::
+
+        \ln \frac{S_{t,i}}{S_{0,i}} = \sum_{s=1}^{t} \left[(\mu_i - \tfrac12\Sigma_{ii}) + (L z_s)_i\right],
+        \qquad z_s \sim \mathcal N(0, I)
+
+        V_t = V_0 \sum_i w_i \frac{S_{t,i}}{S_{0,i}}
+
+    The weights are applied to the initial value and then left to drift (buy-and-hold, no
+    rebalancing). Simulations are generated in chunks of about :data:`_CHUNK_ELEMENTS`
+    floats; the random stream is consumed in the same order, so results are bit-identical
+    to a one-shot simulation and reproducible for a given ``seed``.
+
+    Args:
+        mu: Daily mean log-returns, shape ``(n_assets,)``.
+        cov: Daily log-return covariance, shape ``(n_assets, n_assets)``.
+        weights: Initial portfolio weights (summing to 1).
+        horizon: Number of daily steps.
+        n_sims: Number of simulated paths.
+        seed: Seed of :func:`numpy.random.default_rng`.
+        initial_value: Portfolio value at step 0.
+
+    Returns:
+        Portfolio values, shape ``(n_sims, horizon + 1)``; column 0 equals ``initial_value``.
     """
     n_assets = len(mu)
     # Jitter on the diagonal for Cholesky numerical stability

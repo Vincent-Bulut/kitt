@@ -44,6 +44,7 @@ def yahoo_perf_get(
     auto_adjust: bool = True,
     format: str = Query("json", pattern="^(json|csv)$"),
 ):
+    """Trailing performance table (1D, 1W, 1M, YTD, 1Y, 3Y, 5Y, in percent) of comma-separated tickers, as JSON or CSV."""
     ticker_list = parse_tickers(tickers, max_tickers=500)
 
     return run_perf(ticker_list, asof, auto_adjust, format)
@@ -54,6 +55,7 @@ def yahoo_perf_post(
     req: YahooPerfRequest,
     format: str = Query("json", pattern="^(json|csv)$"),
 ):
+    """Same as ``GET /analytics/yahoo/perf``, with the tickers in the body (up to 500)."""
     return run_perf(req.tickers, req.asof, req.auto_adjust, format)
 
 
@@ -65,6 +67,7 @@ def yahoo_arithmetic_return_get(
     auto_adjust: bool = True,
     format: str = Query("json", pattern="^(json|csv)$"),
 ):
+    """Arithmetic return (in percent) of each ticker between two dates, as JSON or CSV."""
     ticker_list = parse_tickers(tickers, max_tickers=500)
     check_date_range(start_date, end_date)
 
@@ -76,6 +79,7 @@ def yahoo_arithmetic_return_post(
     req: YahooReturnRequest,
     format: str = Query("json", pattern="^(json|csv)$"),
 ):
+    """Same as the GET variant, with the parameters in the body."""
     return run_arithmetic_return(req.tickers, req.start_date, req.end_date, req.auto_adjust, format)
 
 
@@ -87,6 +91,7 @@ def yahoo_cumulative_returns_get(
     auto_adjust: bool = True,
     format: str = Query("json", pattern="^(json|csv)$"),
 ):
+    """Daily cumulative return path (decimals) of each ticker over a window, as JSON or CSV."""
     ticker_list = parse_tickers(tickers, max_tickers=200)
     check_date_range(start_date, end_date)
 
@@ -98,6 +103,7 @@ def yahoo_cumulative_returns_post(
     req: YahooCumReturnsRequest,
     format: str = Query("json", pattern="^(json|csv)$"),
 ):
+    """Same as the GET variant, with the parameters in the body."""
     return run_cum_returns(req.tickers, req.start_date, req.end_date, req.auto_adjust, format)
 
 
@@ -109,6 +115,7 @@ def yahoo_drawdowns_get(
     auto_adjust: bool = True,
     include_series: bool = False,
 ):
+    """Drawdown metrics, maximum drawdown path and drawdown episodes of each ticker over a window."""
     ticker_list = parse_tickers(tickers, max_tickers=200)
     check_date_range(start_date, end_date)
 
@@ -117,6 +124,7 @@ def yahoo_drawdowns_get(
 
 @router.post("/yahoo/drawdowns", response_model=YahooDrawdownResponse)
 def yahoo_drawdowns_post(req: YahooDrawdownRequest):
+    """Same as the GET variant, with the parameters in the body."""
     return run_drawdown(req.tickers, req.start_date, req.end_date, req.auto_adjust, req.include_series)
 
 
@@ -129,6 +137,7 @@ def yahoo_annualized_volatility_get(
     frequency: VolFrequency = Query("daily", description="daily|weekly|monthly"),
     return_mode: ReturnMode = Query("log", description="log|arith"),
 ):
+    """Per-period and annualised volatility of each ticker (daily, weekly or monthly returns)."""
     ticker_list = parse_tickers(tickers, max_tickers=200)
     check_date_range(start_date, end_date)
 
@@ -144,6 +153,7 @@ def yahoo_annualized_volatility_get(
 
 @router.post("/yahoo/annualized-volatility", response_model=YahooAnnVolResponse)
 def yahoo_annualized_volatility_post(req: YahooAnnVolRequest):
+    """Same as the GET variant, with the parameters in the body."""
     return run_annualized_volatility(
         tickers=req.tickers,
         start_date=req.start_date,
@@ -156,6 +166,11 @@ def yahoo_annualized_volatility_post(req: YahooAnnVolRequest):
 
 @router.post("/yahoo/all-metrics", response_model=YahooAllMetricsResponse)
 def yahoo_all_metrics_post(req: YahooAllMetricsRequest):
+    """Performance, volatility, drawdowns, VaR / ES and cumulative returns of each ticker in one call.
+
+    The window ends at ``asof`` (today by default) and spans ``period``. Volatility and
+    VaR use arithmetic returns; the drawdown series is always included.
+    """
     # 1. Performance
     perf_data = run_perf(
         tickers=req.tickers,

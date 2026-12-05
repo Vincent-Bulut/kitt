@@ -1,3 +1,12 @@
+"""Asset referential endpoints (``/referential``).
+
+* ``/referential/assets`` lists the ``assets`` table;
+* ``/referential/upload-excel`` upserts it from an Excel file (template: one row per
+  instrument, a ``symbol`` column plus any of the :class:`~backend.api.model.Assets` columns);
+* ``/referential/pea/*`` scrapes the PEA-eligible ETFs listed on Euronext
+  (see :mod:`backend.api.pea`).
+"""
+
 import logging
 from io import BytesIO
 
@@ -19,18 +28,22 @@ router = APIRouter(prefix='/referential', tags=['REFERENTIAL'])
 
 log = logging.getLogger(__name__)
 
+#: Maximum size of an uploaded Excel file (nginx caps request bodies at 12 MB).
 MAX_UPLOAD_BYTES = 10_000_000
 
 
 @router.get("/")
 def say_hello():
+    """Smoke-test endpoint of the referential router."""
     return "Hello Referential!"
 
 
 @router.get("/pea/download")
 def download_pea_etfs():
-    """
-    Scrapes the PEA-eligible ETFs listed on Euronext and returns them as a CSV file.
+    """Scrape the PEA-eligible ETFs listed on Euronext and return them as a CSV file.
+
+    One row per listing (an ETF listed on several venues appears several times). The file
+    is UTF-8 with a BOM so that Excel opens accents correctly. 502 if Euronext fails.
     """
     try:
         etfs = scrape_pea_etfs()
@@ -46,8 +59,10 @@ def download_pea_etfs():
 
 @router.get("/pea/new-isins")
 def check_new_pea_isins(db: Session = Depends(get_db)):
-    """
-    Scrapes the PEA-eligible ETFs on Euronext and returns those whose ISIN is not in the assets table.
+    """List the PEA-eligible ETFs on Euronext whose ISIN is missing from the ``assets`` table.
+
+    Listings of the same ISIN are merged (see :func:`backend.api.pea.find_new_isins`).
+    The response also gives the number of scraped and known ISINs. 502 if Euronext fails.
     """
     try:
         etfs = scrape_pea_etfs()
@@ -68,9 +83,7 @@ def check_new_pea_isins(db: Session = Depends(get_db)):
 
 @router.get("/assets")
 def list_assets(db: Session = Depends(get_db)):
-    """
-    Retrieves the list of all assets from the database.
-    """
+    """Return every row of the ``assets`` table."""
     return db.query(model.Assets).all()
 
 @router.post("/upload-excel")
@@ -78,6 +91,16 @@ def upload_referential_excel(
         file: UploadFile = File(...),
         db: Session = Depends(get_db),
 ):
+    """Insert or update assets from an Excel file (``.xlsx`` / ``.xls``, at most 10 MB).
+
+    Column names are case-insensitive; ``symbol`` is required, the other recognised
+    columns are those of :class:`~backend.api.model.Assets` and unknown columns are
+    ignored. Rows are upserted on ``symbol`` (PostgreSQL ``INSERT ... ON CONFLICT DO
+    UPDATE``); an empty cell never overwrites an existing value.
+
+    Errors: 400 (wrong extension, empty or unreadable file, no ``symbol`` column),
+    413 (file too large).
+    """
     filename = (file.filename or "").lower()
     if not (filename.endswith(".xlsx") or filename.endswith(".xls")):
         raise HTTPException(status_code=400, detail="Please upload an Excel file (.xlsx/.xls).")

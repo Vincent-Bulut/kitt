@@ -41,6 +41,7 @@ router = APIRouter()
 
 @router.post("/yahoo/correlation", response_model=CorrelationResponse)
 def yahoo_correlation_post(req: CorrelationRequest):
+    """Correlation matrix of daily returns and diversification statistics."""
     try:
         return run_correlation(
             tickers=req.tickers,
@@ -55,6 +56,7 @@ def yahoo_correlation_post(req: CorrelationRequest):
 
 @router.post("/yahoo/portfolio-health", response_model=PortfolioHealthResponse)
 def yahoo_portfolio_health_post(req: PortfolioHealthRequest):
+    """Return, volatility, Sharpe, Sortino, Calmar, drawdown and daily statistics of a fixed-weight portfolio."""
     try:
         return run_portfolio_health(
             tickers=req.tickers,
@@ -69,6 +71,7 @@ def yahoo_portfolio_health_post(req: PortfolioHealthRequest):
 
 @router.post("/yahoo/efficient-frontier", response_model=EfficientFrontierResponse)
 def yahoo_efficient_frontier_post(req: EfficientFrontierRequest):
+    """Long-only efficient frontier, minimum-variance and maximum-Sharpe portfolios, and the current portfolio if weights are given."""
     try:
         return run_efficient_frontier(
             tickers=req.tickers,
@@ -84,6 +87,10 @@ def yahoo_efficient_frontier_post(req: EfficientFrontierRequest):
 
 @router.post("/yahoo/black-litterman", response_model=BlackLittermanResponse)
 def yahoo_black_litterman_post(req: BlackLittermanRequest):
+    """Black-Litterman posterior returns from investor views, and the portfolios optimised on them.
+
+    Results are cached for 10 minutes on the full request and the current date.
+    """
     cache_key = (
         "bl",
         tuple(req.tickers),
@@ -122,6 +129,11 @@ def yahoo_black_litterman_post(req: BlackLittermanRequest):
 
 @router.post("/yahoo/portfolio-sampler", response_model=PortfolioSamplerResponse)
 def yahoo_portfolio_sampler_post(req: PortfolioSamplerRequest, db: Session = Depends(get_db)):
+    """Draw random portfolios from a universe and rank them on Sharpe and on Sharpe + diversification.
+
+    Leveraged and inverse ETFs (detected from their names in the referential) are
+    excluded unless ``exclude_leveraged`` is false.
+    """
     excluded: dict[str, str] = {}
     if req.exclude_leveraged:
         names = dict(db.query(model.Assets.symbol, model.Assets.name).filter(model.Assets.symbol.in_(req.tickers)))
@@ -149,6 +161,7 @@ def yahoo_portfolio_sampler_post(req: PortfolioSamplerRequest, db: Session = Dep
 
 @router.post("/yahoo/pca-risk", response_model=PCARiskResponse)
 def yahoo_pca_risk_post(req: PCARiskRequest):
+    """PCA risk decomposition: how much of the portfolio variance each principal component carries, and per-asset risk contributions."""
     try:
         return run_pca_risk(
             tickers=req.tickers,
@@ -166,6 +179,7 @@ def yahoo_pca_risk_post(req: PCARiskRequest):
 
 @router.post("/yahoo/portfolio-regression", response_model=PortfolioRegressionResponse)
 def yahoo_portfolio_regression_post(req: PortfolioRegressionRequest):
+    """Regression of a portfolio on a benchmark in a common currency: beta, alpha, R², tracking error and rolling fit."""
     try:
         return run_portfolio_regression(
             tickers=req.tickers,
