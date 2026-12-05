@@ -96,7 +96,8 @@ def upload_referential_excel(
     Column names are case-insensitive; ``symbol`` is required, the other recognised
     columns are those of :class:`~backend.api.model.Assets` and unknown columns are
     ignored. Rows are upserted on ``symbol`` (PostgreSQL ``INSERT ... ON CONFLICT DO
-    UPDATE``); an empty cell never overwrites an existing value.
+    UPDATE``); an empty cell never overwrites an existing value. When a symbol appears on
+    several rows, the last one is used.
 
     Errors: 400 (wrong extension, empty or unreadable file, no ``symbol`` column),
     413 (file too large).
@@ -125,6 +126,10 @@ def upload_referential_excel(
 
     df["symbol"] = df["symbol"].astype(str).str.strip()
     df = df[df["symbol"].notna() & (df["symbol"] != "")].copy()
+    # One row per symbol (the last one wins): PostgreSQL rejects an upsert that touches the
+    # same row twice. Sorting makes concurrent uploads lock rows in the same order, so two
+    # overlapping uploads wait for each other instead of deadlocking.
+    df = df.drop_duplicates(subset="symbol", keep="last").sort_values("symbol")
 
     if df.empty:
         return {"inserted_or_updated": 0, "message": "No valid rows (empty or missing symbol)."}

@@ -81,6 +81,7 @@ Images: the API image (`backend/Dockerfile`) is built from the project root with
 - **Concurrency rules** (endpoints are sync `def`, so FastAPI runs them in parallel threads):
   - Never call `yfinance` directly: go through `backend/api/yahoo_client.py` (`download`, `history`, `quote_currency`). yfinance keeps results in module-level state that concurrent calls overwrite; the client serialises calls behind a lock. `test_concurrency.py` reproduces the race.
   - Never use a bare `cachetools.TTLCache` or the `if key in cache: return cache[key]` idiom: use `backend/api/cache.py::TTLStore` (`get` / `set` under a lock).
+  - Concurrent DB writes are made consistent by PostgreSQL, not Python locks (several workers/users): constraints, `Portfolio.version` (`version_id_col`, optimistic locking: `PUT /admin/portfolio/{id}` must send the version it read, mismatch → 409, `StaleDataError` → 409 in `commit_or_conflict`), sorted single-statement upserts. A check-then-write business rule must lock its rows (`with_for_update=True`). Don't hold a session (pooled connection) across a network call: close it first, as `get_positions_view` does.
 - **Portfolio sampler** (`services/optimization.py::run_portfolio_sampler`): score = Sharpe + λ·ln(diversification ratio), DR computed with the actual weights; assets and each sampled portfolio must cover `min_history_coverage` (default 80%) of the lookback window; leveraged / inverse ETFs are excluded by default, detected from referential names (`analytics/instruments.py`) by the route.
 - **Memory rules** (the API container is limited to 1.5 GB, `restart: unless-stopped`):
   - Caches of analytics results are bounded in estimated MB (`TTLStore(ttl=..., max_mb=...)`, ~256 MB in total), not in entries: one result weighs 1 KB to several MB.
@@ -119,7 +120,7 @@ Images: the API image (`backend/Dockerfile`) is built from the project root with
 
 ### Data Model
 
-- **Portfolio**: top-level entity with date range and optional manager
+- **Portfolio**: top-level entity with date range, optional manager and an optimistic-locking `version`
 - **Assets**: ETF/stock reference data keyed by `symbol` (ticker), with ISIN, currency, fee, and up to 4-level category taxonomy
 - **Positions**: join between Portfolio and Assets, unique per (portfolio, symbol); currently unused by the API
 - **Transaction**: BUY/SELL with quantity, price, fee, amount; the positions view is computed from transactions

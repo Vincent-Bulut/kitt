@@ -46,11 +46,14 @@ def test_portfolio_crud_roundtrip(client):
     assert created.status_code == 201
     pid = created.json()["id"]
 
-    assert client.get(f"/admin/portfolio/{pid}").json()["name"] == "Core"
+    read = client.get(f"/admin/portfolio/{pid}").json()
+    assert read["name"] == "Core"
+    assert read["version"] == 1
 
-    updated = client.put(f"/admin/portfolio/{pid}", json={**PORTFOLIO, "description": "Long term"})
+    updated = client.put(f"/admin/portfolio/{pid}", json={**PORTFOLIO, "description": "Long term", "version": 1})
     assert updated.status_code == 200
     assert updated.json()["description"] == "Long term"
+    assert updated.json()["version"] == 2
 
     assert [p["id"] for p in client.get("/admin/portfolios").json()] == [pid]
 

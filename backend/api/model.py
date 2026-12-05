@@ -12,6 +12,7 @@ Relationships::
 
 import datetime
 import enum
+from typing import ClassVar
 
 from sqlalchemy import Date, Enum, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -45,6 +46,11 @@ class Portfolio(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Optional manager.
     manager_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    #: Optimistic-locking counter, incremented by SQLAlchemy on every ORM update.
+    #: Clients send back the version they read; a mismatch means a concurrent change (409).
+    version: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
+
+    __mapper_args__: ClassVar[dict] = {"version_id_col": version}
 
     #: Static positions (unused by the API); deleted with the portfolio.
     positions: Mapped[list["Positions"]] = relationship(
