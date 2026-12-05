@@ -33,10 +33,19 @@ class Portfolio(BaseModel):
         return self
 
 
+class PortfolioUpdate(Portfolio):
+    """Payload of ``PUT /admin/portfolio/{id}``: the new fields plus the version they replace."""
+
+    #: Version returned when the portfolio was read; 409 if it has changed since.
+    version: int
+
+
 class PortfolioRead(Portfolio):
     """A stored portfolio, as returned by the API."""
 
     id: int
+    #: Optimistic-locking version, to send back with ``PUT`` (and optionally ``DELETE``).
+    version: int
 
     model_config = {
         "from_attributes": True

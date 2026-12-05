@@ -9,7 +9,7 @@ from datetime import date as date_type
 
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from backend.api import model, schema, yahoo_client
 from backend.api.database import commit_or_conflict, get_db
@@ -97,7 +97,7 @@ def delete_transaction(transaction_id: int, db: Session = Depends(get_db)):
     if tx is None:
         raise HTTPException(status_code=404, detail="Transaction not found.")
     db.delete(tx)
-    db.commit()
+    commit_or_conflict(db)
     return {"message": "Transaction deleted"}
 
 
@@ -290,9 +290,14 @@ def get_positions_view(portfolio_id: int, db: Session = Depends(get_db)):
 
     txs = (
         db.query(model.Transaction)
+        .options(joinedload(model.Transaction.asset))  # everything used below is loaded now
         .filter(model.Transaction.portfolio_id == portfolio_id)
         .all()
     )
+    # Give the connection back to the pool before the (slow) Yahoo call: otherwise each
+    # concurrent request holds one while it waits, and a slow Yahoo exhausts the pool.
+    # close() detaches the objects without expiring them, so their attributes stay readable.
+    db.close()
 
     if not txs:
         return schema.PositionViewResponse(
