@@ -36,7 +36,9 @@ USER app
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+# Utilisé par docker-compose.yml : webapp et nginx attendent que l'API soit "healthy".
+# --start-interval : sonde toutes les 2 s pendant le démarrage (migrations) au lieu de 30 s
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)" || exit 1
 
 # Apply database migrations, then start the API
