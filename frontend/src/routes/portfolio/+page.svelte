@@ -120,6 +120,18 @@
     let transactions: Transaction[] = [];
     let positionView: PositionView | null = null;
 
+    // Analytics only cover assets still held: a closed position (quantity 0, so no market
+    // value and no weight) stays in the positions view for its realized P&L, nowhere else.
+    const QTY_EPSILON = 1e-9; // float residue of a full sell (e.g. buy 0.1 + 0.2, sell 0.3)
+    function isHeld(r: PositionRow): boolean {
+        return r.current_qty > QTY_EPSILON;
+    }
+    // Read positionView directly: functions run right after it is assigned, before `$:` updates
+    function heldPositions(): PositionRow[] {
+        return positionView ? positionView.rows.filter(isHeld) : [];
+    }
+    $: heldRows = positionView ? positionView.rows.filter(isHeld) : []; // for the template
+
     let isLoadingPortfolios = false;
     let isLoadingData = false;
     let isCreating = false;
@@ -697,7 +709,7 @@
     }
 
     async function loadAnalytics() {
-        if (!positionView || positionView.rows.length === 0) {
+        if (!positionView || heldPositions().length === 0) {
             analyticsRows = [];
             volRows = [];
             ddRows = [];
@@ -708,7 +720,7 @@
         isFetchingAnalytics = true;
         analyticsError = "";
         try {
-            const tickers = positionView.rows.map(r => r.symbol);
+            const tickers = heldPositions().map(r => r.symbol);
             const payload = {
                 tickers,
                 asof: positionView.asof_used || null,
@@ -849,7 +861,7 @@
 
     function includedRows(): PositionRow[] {
         if (!positionView) return [];
-        return positionView.rows.filter(r => !excludedSymbols.includes(r.symbol));
+        return heldPositions().filter(r => !excludedSymbols.includes(r.symbol));
     }
 
     // Exclusions are per-portfolio: reset them when switching portfolio
@@ -858,7 +870,7 @@
     }
 
     async function runMonteCarlo() {
-        if (!positionView || positionView.rows.length === 0) {
+        if (!positionView || heldPositions().length === 0) {
             mcError = "No positions to simulate.";
             return;
         }
@@ -985,7 +997,7 @@
     }
 
     async function runEfficientFrontier() {
-        if (!positionView || positionView.rows.length < 2) {
+        if (!positionView || heldPositions().length < 2) {
             efError = "Need at least 2 positions to compute the frontier.";
             efResult = null;
             return;
@@ -1116,7 +1128,7 @@
     }
 
     async function runBlackLitterman() {
-        if (!positionView || positionView.rows.length < 2) {
+        if (!positionView || heldPositions().length < 2) {
             blError = "Need at least 2 positions to run Black-Litterman.";
             blResult = null;
             return;
@@ -1221,7 +1233,7 @@
     }
 
     async function runPortfolioHealth() {
-        if (!positionView || positionView.rows.length === 0) {
+        if (!positionView || heldPositions().length === 0) {
             healthError = "No positions to analyze.";
             healthResult = null;
             return;
@@ -1276,7 +1288,7 @@
     // the rest (1 - R²) is idiosyncratic risk.
     // ---------------------------------------------------------------
     async function runPortfolioRegression() {
-        if (!positionView || positionView.rows.length === 0) {
+        if (!positionView || heldPositions().length === 0) {
             regError = "No positions to analyze.";
             regResult = null;
             return;
@@ -1462,7 +1474,7 @@
     let portVarSelectedLevel: number | null = null;
 
     async function runPortfolioVaR() {
-        if (!positionView || positionView.rows.length === 0) {
+        if (!positionView || heldPositions().length === 0) {
             portVarError = "No positions to analyze.";
             portVarResult = null;
             return;
@@ -1717,7 +1729,7 @@
     // portfolio variance over the eigenvectors: σ²ₚ = Σ λᵢ (vᵢ'w)²
     // ---------------------------------------------------------------
     async function runPCA() {
-        if (!positionView || positionView.rows.length < 2) {
+        if (!positionView || heldPositions().length < 2) {
             pcaError = "Need at least 2 positions to run a PCA risk decomposition.";
             pcaResult = null;
             return;
@@ -2756,7 +2768,7 @@
                     {/if}
 
                     <!-- ASSET EXCLUSION FILTER -->
-                    {#if positionView && positionView.rows.length > 0}
+                    {#if positionView && heldRows.length > 0}
                         <div class="mcSection">
                             <div class="sectionTitle">Asset Filter · Calculation Universe</div>
                             <div class="excludeHint soft">
@@ -2766,7 +2778,7 @@
                                 Weights are renormalized over the remaining assets — re-run a computation to apply.
                             </div>
                             <div class="excludeChips">
-                                {#each positionView.rows as row (row.symbol)}
+                                {#each heldRows as row (row.symbol)}
                                     <button
                                             class="chipBtn mono"
                                             class:excluded={excludedSymbols.includes(row.symbol)}
@@ -2788,7 +2800,7 @@
                             {#if excludedSymbols.length > 0}
                                 <div class="mcFootnote soft">
                                     Excluded: <span class="mono">{excludedSymbols.join(", ")}</span>
-                                    · {positionView.rows.length - excludedSymbols.length} asset(s) in the calculation set
+                                    · {heldRows.filter(r => !excludedSymbols.includes(r.symbol)).length} asset(s) in the calculation set
                                 </div>
                             {/if}
                         </div>
@@ -2815,7 +2827,7 @@
                                        bind:value={healthRf}/>
                             </label>
                             <button class="btn primary xsmall" on:click={runPortfolioHealth}
-                                    disabled={isFetchingHealth || !positionView || positionView.rows.length === 0}>
+                                    disabled={isFetchingHealth || !positionView || heldRows.length === 0}>
                                 {isFetchingHealth ? "Computing…" : "Compute health"}
                             </button>
                         </div>
@@ -2929,7 +2941,7 @@
                                 </select>
                             </label>
                             <button class="btn primary xsmall" on:click={runPortfolioRegression}
-                                    disabled={isFetchingReg || !positionView || positionView.rows.length === 0}>
+                                    disabled={isFetchingReg || !positionView || heldRows.length === 0}>
                                 {isFetchingReg ? "Computing…" : "Run regression"}
                             </button>
                         </div>
@@ -3220,7 +3232,7 @@
                                        bind:value={portVarLevelsInput}/>
                             </label>
                             <button class="btn primary xsmall" on:click={runPortfolioVaR}
-                                    disabled={isFetchingPortVar || !positionView || positionView.rows.length === 0}>
+                                    disabled={isFetchingPortVar || !positionView || heldRows.length === 0}>
                                 {isFetchingPortVar ? "Computing…" : "Compute portfolio VaR"}
                             </button>
                         </div>
@@ -3555,7 +3567,7 @@
                                        bind:value={efRf}/>
                             </label>
                             <button class="btn primary xsmall" on:click={runEfficientFrontier}
-                                    disabled={isFetchingEF || !positionView || positionView.rows.length < 2}>
+                                    disabled={isFetchingEF || !positionView || heldRows.length < 2}>
                                 {isFetchingEF ? "Optimizing…" : "Compute frontier"}
                             </button>
                         </div>
@@ -3843,7 +3855,7 @@
                                        bind:value={blMinWeight}/>
                             </label>
                             <button class="btn primary xsmall" on:click={runBlackLitterman}
-                                    disabled={isFetchingBL || !positionView || positionView.rows.length < 2}>
+                                    disabled={isFetchingBL || !positionView || heldRows.length < 2}>
                                 {isFetchingBL ? "Blending…" : "Run Black-Litterman"}
                             </button>
                         </div>
@@ -4058,7 +4070,7 @@
                                 </select>
                             </label>
                             <button class="btn primary xsmall" on:click={runCorrelation}
-                                    disabled={isFetchingCorr || !positionView || positionView.rows.length < 2}>
+                                    disabled={isFetchingCorr || !positionView || heldRows.length < 2}>
                                 {isFetchingCorr ? "Computing…" : "Compute correlations"}
                             </button>
                         </div>
@@ -4193,7 +4205,7 @@
                                        bind:value={pcaNComponents}/>
                             </label>
                             <button class="btn primary xsmall" on:click={runPCA}
-                                    disabled={isFetchingPCA || !positionView || positionView.rows.length < 2}>
+                                    disabled={isFetchingPCA || !positionView || heldRows.length < 2}>
                                 {isFetchingPCA ? "Diagonalizing…" : "Decompose risk"}
                             </button>
                             {#if pcaResult}
@@ -4988,7 +5000,7 @@
                                 </select>
                             </label>
                             <button class="btn primary xsmall" on:click={runMonteCarlo}
-                                    disabled={isFetchingMC || !positionView || positionView.rows.length === 0}>
+                                    disabled={isFetchingMC || !positionView || heldRows.length === 0}>
                                 {isFetchingMC ? "Simulating…" : "Run simulation"}
                             </button>
                         </div>
