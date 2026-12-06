@@ -26,6 +26,10 @@ def client():
     def ok():
         return {"ok": True}
 
+    @app.get(observability.HEALTH_PATH)
+    def health():
+        return {"status": "ok"}
+
     app.include_router(referential_router)
     app.dependency_overrides[get_db] = lambda: None  # uploads below are rejected before any DB access
     return TestClient(app, raise_server_exceptions=False)
@@ -54,6 +58,13 @@ def test_request_is_logged_with_status_and_duration(client, caplog):
     with caplog.at_level(logging.INFO, logger="backend.api"):
         client.get("/ok")
     assert any('path="/ok" status=200 duration_ms=' in r.getMessage() for r in caplog.records)
+
+
+def test_successful_health_probe_is_not_logged(client, caplog):
+    with caplog.at_level(logging.INFO, logger="backend.api"):
+        resp = client.get(observability.HEALTH_PATH)
+    assert resp.status_code == 200
+    assert not any("/health" in r.getMessage() for r in caplog.records)
 
 
 def _upload(client, content: bytes, name: str = "assets.xlsx"):

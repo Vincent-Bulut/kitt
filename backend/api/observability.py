@@ -16,6 +16,9 @@ from contextvars import ContextVar
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+#: Path of the liveness probe called every 30 s by the Docker healthcheck: logged only on failure.
+HEALTH_PATH = "/health"
+
 #: Id of the request being served, injected into every log record (``-`` outside requests).
 request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 
@@ -51,7 +54,7 @@ def configure_logging() -> None:
 
     Records look like::
 
-        ts=2026-01-05 10:12:00,123 level=INFO logger=backend.api request_id=3f2a9c1d0b7e msg=method=GET path="/health" status=200 duration_ms=1
+        ts=2026-01-05 10:12:00,123 level=INFO logger=backend.api request_id=3f2a9c1d0b7e msg=method=GET path="/admin/portfolios" status=200 duration_ms=12
 
     The level comes from the ``LOG_LEVEL`` environment variable (default ``INFO``).
     yfinance errors about unknown tickers are downgraded to WARNING
@@ -75,7 +78,7 @@ def install(app: FastAPI) -> None:
 
     * Middleware: reuses the client's ``X-Request-ID`` header or generates a 12-hex-digit
       id, stores it in :data:`request_id_var`, logs one line per request (method, path,
-      status, duration) and echoes the id in the ``X-Request-ID`` response header.
+      status, duration; successful :data:`HEALTH_PATH` probes are not logged) and echoes the id in the ``X-Request-ID`` response header.
     * Exception handler: any exception not turned into an HTTP response is logged with
       its traceback and answered with ``500 {"detail": "Internal server error",
       "request_id": ...}`` — the exception text never reaches the client.
@@ -97,10 +100,11 @@ def install(app: FastAPI) -> None:
             return response
         finally:
             duration_ms = (time.perf_counter() - start) * 1000
-            log.info(
-                'method=%s path="%s" status=%s duration_ms=%.0f',
-                request.method, request.url.path, status, duration_ms,
-            )
+            if request.url.path != HEALTH_PATH or status >= 400:
+                log.info(
+                    'method=%s path="%s" status=%s duration_ms=%.0f',
+                    request.method, request.url.path, status, duration_ms,
+                )
             request_id_var.reset(token)
 
     @app.exception_handler(Exception)

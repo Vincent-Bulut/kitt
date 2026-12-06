@@ -68,7 +68,8 @@ services:
     restart: unless-stopped
     # Pas de port publié : servi via le reverse proxy nginx (webapp:80)
     depends_on:
-      - api
+      api:
+        condition: service_healthy # migrations appliquées et /health répond
 
   nginx:
     image: nginx:1.27-alpine
@@ -78,9 +79,12 @@ services:
       - "80:5700"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    # Démarre une fois l'API prête (healthcheck du Dockerfile) : pas de 502 au démarrage
     depends_on:
-      - api
-      - webapp
+      api:
+        condition: service_healthy
+      webapp:
+        condition: service_started
 
 volumes:
   postgres_data:
