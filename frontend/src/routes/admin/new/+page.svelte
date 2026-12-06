@@ -37,7 +37,7 @@
 
       // Redirect back to list (or to the created portfolio page)
       window.location.href = `/admin`; // ou `/portfolios/${created?.id}`
-    } catch (err) {
+    } catch (/** @type {any} */ err) {
       error =
         err?.response?.data?.detail ||
         err?.response?.data?.message ||
@@ -86,7 +86,7 @@
 
         <label class="field full">
           <span class="label">Description</span>
-          <textarea class="textarea" rows="5" bind:value={form.description} placeholder="Optional notes…" />
+          <textarea class="textarea" rows="5" bind:value={form.description} placeholder="Optional notes…"></textarea>
         </label>
       </div>
 

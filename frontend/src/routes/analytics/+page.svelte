@@ -174,7 +174,6 @@
     }
 
     .status,
-    .chip,
     .moduleTag {
         display: inline-flex;
         align-items: center;
@@ -195,22 +194,6 @@
     .status.soft {
         background: rgba(255, 0, 60, 0.06);
         color: rgba(255, 255, 255, 0.74);
-    }
-
-    .chipRow {
-        margin-top: 12px;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 8px;
-    }
-
-    .chip {
-        padding: 5px 10px;
-        font-size: 11px;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-        color: rgba(235, 235, 245, 0.72);
-        background: rgba(255, 0, 60, 0.07);
     }
 
     .body {

@@ -1,7 +1,20 @@
 <script>
+    /**
+     * @typedef {{
+     *   id: number;
+     *   name: string;
+     *   start_date: string | null;
+     *   end_date: string | null;
+     *   manager_name: string | null;
+     *   description: string | null;
+     *   [key: string]: unknown;
+     * }} Portfolio
+     */
+
     export let data;
 
     // Portfolios fetched from your load()
+    /** @type {Portfolio[]} */
     let portfolios = data?.props?.portfolios ?? [];
 
     // Search + sort + selection
@@ -9,13 +22,14 @@
     let sortKey = "id";   // "name" | "start_date" | "end_date" | "manager_name"
     let sortDir = "asc";    // "asc" | "desc"
 
+    /** @type {number | null} */
     let selectedId = null;
 
     // Helpers
-    const safe = (v) => (v ?? "").toString();
-    const toLower = (v) => safe(v).toLowerCase();
+    const safe = (/** @type {unknown} */ v) => (v ?? "").toString();
+    const toLower = (/** @type {unknown} */ v) => safe(v).toLowerCase();
 
-    const fmtDate = (d) => {
+    const fmtDate = (/** @type {string | null | undefined} */ d) => {
         if (!d) return "—";
         // supports "YYYY-MM-DD" or Date-ish strings
         try {
@@ -27,7 +41,7 @@
         }
     };
 
-    const isActive = (p) => {
+    const isActive = (/** @type {Portfolio} */ p) => {
         if (!p?.end_date) return true;
 
         try {
@@ -66,7 +80,7 @@
             });
 
     // Reactive sorting
-    const cmp = (a, b) => {
+    const cmp = (/** @type {Portfolio} */ a, /** @type {Portfolio} */ b) => {
         const dir = sortDir === "asc" ? 1 : -1;
 
         const av = a?.[sortKey];
@@ -75,8 +89,8 @@
         // dates: compare as date if possible
         const isDateKey = sortKey === "start_date" || sortKey === "end_date";
         if (isDateKey) {
-            const ad = av ? new Date(av).getTime() : -Infinity; // null end_date => very small (shows first in asc)
-            const bd = bv ? new Date(bv).getTime() : -Infinity;
+            const ad = av ? new Date(String(av)).getTime() : -Infinity; // null end_date => very small (shows first in asc)
+            const bd = bv ? new Date(String(bv)).getTime() : -Infinity;
             return (ad - bd) * dir;
         }
 
@@ -94,6 +108,7 @@
     // Selection
     $: selected = selectedId == null ? null : sorted.find((p) => p?.id === selectedId) ?? null;
 
+    /** @param {string} key */
     function toggleSort(key) {
         if (sortKey === key) {
             sortDir = sortDir === "asc" ? "desc" : "asc";
@@ -103,6 +118,7 @@
         }
     }
 
+    /** @param {Portfolio} p */
     function selectRow(p) {
         selectedId = p?.id;
     }
@@ -600,14 +616,6 @@
         word-break: break-word;
     }
 
-    .muted {
-        color: rgba(235, 235, 245, 0.62);
-    }
-
-    .small {
-        font-size: 12px;
-    }
-
     .actions {
         margin-top: auto;
         padding: 12px 14px 14px;
@@ -637,12 +645,6 @@
         border-color: rgba(255, 0, 60, 0.55);
         box-shadow: inset 0 0 14px rgba(255, 0, 60, 0.16),
         0 0 20px rgba(255, 0, 60, 0.22);
-    }
-
-    .btn.ghost {
-        background: rgba(255, 0, 60, 0.06);
-        border-color: rgba(255, 0, 60, 0.18);
-        color: rgba(255, 255, 255, 0.82);
     }
 
     .btnSmall {

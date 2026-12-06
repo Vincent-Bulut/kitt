@@ -697,6 +697,13 @@
             ]);
             transactions = txRes.data ?? [];
             positionView = posRes.data;
+            if (positionView) {
+                // weight desc; rows without a weight (closed / unpriced) last
+                positionView.rows.sort((a, b) =>
+                    (b.weight ?? -Infinity) - (a.weight ?? -Infinity)
+                    || a.symbol.localeCompare(b.symbol)
+                );
+            }
 
             if (view === "analytics") {
                 loadAnalytics();
