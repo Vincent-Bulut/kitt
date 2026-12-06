@@ -8,6 +8,7 @@ export const instance = axios.create({
 	headers: { 'Content-Type': 'application/json' }
 });
 
+/** @type {Record<number, string>} */
 const STATUS_MESSAGES = {
 	401: 'Unauthorized',
 	403: 'Forbidden',

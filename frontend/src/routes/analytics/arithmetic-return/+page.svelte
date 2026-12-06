@@ -320,6 +320,8 @@
                                 {@const maxV = absMax(rows)}
                                 <div
                                         class="barRow"
+                                        role="group"
+                                        aria-label={row.ticker}
                                         on:mouseenter={(e) => onHoverEnter(e, row)}
                                         on:mouseleave={onHoverLeave}
                                 >
@@ -822,53 +824,6 @@
         font-size: 11px;
         color: rgba(235, 235, 245, 0.58);
         letter-spacing: 0.05em;
-    }
-
-    .tableWrap {
-        max-height: 58vh;
-        overflow: auto;
-        border-radius: 14px;
-        border: 1px solid rgba(255, 0, 60, 0.18);
-    }
-
-    .kittTable {
-        width: 100%;
-        border-collapse: separate;
-        border-spacing: 0;
-        background: rgba(0, 0, 0, 0.25);
-    }
-
-    .kittTable thead th {
-        text-align: left;
-        font-size: 12px;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        color: rgba(255, 255, 255, 0.85);
-        background: linear-gradient(180deg, rgba(255, 0, 60, 0.18), rgba(255, 0, 60, 0.06));
-        padding: 14px 14px;
-        border-bottom: 1px solid rgba(255, 0, 60, 0.16);
-        position: sticky;
-        top: 0;
-        z-index: 1;
-        white-space: nowrap;
-    }
-
-    .kittTable tbody td {
-        padding: 12px 14px;
-        font-size: 14px;
-        color: rgba(235, 235, 245, 0.85);
-        border-bottom: 1px solid rgba(255, 0, 60, 0.10);
-        white-space: nowrap;
-    }
-
-    .highlight {
-        color: rgba(180, 255, 200, 0.98);
-        text-shadow: 0 0 10px rgba(34, 197, 94, 0.16);
-    }
-
-    .negativeHighlight {
-        color: rgba(255, 210, 220, 0.98);
-        text-shadow: 0 0 10px rgba(255, 0, 60, 0.16);
     }
 
     .emptyState {

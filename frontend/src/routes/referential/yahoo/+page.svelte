@@ -4,15 +4,28 @@
 
     export let data;
 
+    /**
+     * @typedef {{
+     *   symbol: string;
+     *   isin: string | null;
+     *   name: string | null;
+     *   currency: string | null;
+     *   [key: string]: unknown;
+     * }} AssetRow
+     */
+
     // Assets fetched by load()
+    /** @type {AssetRow[]} */
     let assets = data?.props?.assets ?? [];
 
     // Search
     let query = "";
 
     // Selection — keyed by asset.symbol (the ticker analytics expects)
+    /** @type {Set<string>} */
     let selected = new Set();
 
+    /** @param {string} symbol */
     function toggleOne(symbol) {
         if (!symbol) return;
         if (selected.has(symbol)) selected.delete(symbol);
@@ -24,6 +37,8 @@
         selected = new Set();
     }
 
+    /** @type {string[]} */
+    let filteredSymbols = [];
     $: filteredSymbols = filteredAssets
         .map((a) => a?.symbol)
         .filter(Boolean);
@@ -73,13 +88,16 @@
     let isUploading = false;
     let uploadError = "";
     let uploadOk = "";
+    /** @type {HTMLInputElement | undefined} */
     let inputEl;
 
+    /** @param {File | undefined} file */
     function isExcel(file) {
         const name = (file?.name ?? "").toLowerCase();
         return name.endsWith(".xlsx") || name.endsWith(".xls");
     }
 
+    /** @param {File | undefined} file */
     async function uploadFile(file) {
         uploadError = "";
         uploadOk = "";
@@ -118,7 +136,7 @@
             uploadOk = `Upload OK — inserted/updated: ${
                 res?.data?.inserted_or_updated ?? "?"
             }, rows_in_file: ${res?.data?.rows_in_file ?? "?"}`;
-        } catch (err) {
+        } catch (/** @type {any} */ err) {
             uploadError =
                 `Code: ${err?.response?.status}\n` +
                 `Data: ${JSON.stringify(err?.response?.data)}\n` +
@@ -130,6 +148,7 @@
     }
 
 
+    /** @param {DragEvent} e */
     function onDrop(e) {
         e.preventDefault();
         e.stopPropagation();
@@ -140,12 +159,14 @@
         uploadFile(file);
     }
 
+    /** @param {DragEvent} e */
     function onDragOver(e) {
         e.preventDefault();
         e.stopPropagation();
         isDragging = true;
     }
 
+    /** @param {DragEvent} e */
     function onDragLeave(e) {
         e.preventDefault();
         e.stopPropagation();
@@ -157,6 +178,7 @@
         inputEl?.click();
     }
 
+    /** @param {Event & { currentTarget: HTMLInputElement }} e */
     function onFilePicked(e) {
         const file = e.currentTarget?.files?.[0];
         uploadFile(file);
@@ -164,6 +186,7 @@
         e.currentTarget.value = "";
     }
 
+    /** @param {KeyboardEvent} e */
     function onDropzoneKeydown(e) {
         if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -445,12 +468,6 @@
     .dzTitle {
         font-size: 13px;
         color: rgba(255, 255, 255, 0.88);
-    }
-
-    .dzHint {
-        margin-top: 4px;
-        font-size: 12px;
-        color: rgba(235, 235, 245, 0.55);
     }
 
     .dzError {

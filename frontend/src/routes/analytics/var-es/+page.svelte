@@ -101,13 +101,6 @@
         return v.toFixed(dec);
     }
 
-    function riskLevel(currentDd: number, annVol: number, var99: number) {
-        const score = Math.abs(currentDd) * 0.45 + annVol * 0.25 + var99 * 0.30;
-        if (score >= 0.20) return {label: "HIGH", cls: "riskHigh"};
-        if (score >= 0.10) return {label: "MEDIUM", cls: "riskMedium"};
-        return {label: "LOW", cls: "riskLow"};
-    }
-
     function worstMetricSummary(dds: DrawdownRow[], vols: AnnVolRow[], risks: typeof varEsRows) {
         const hasAnyData = dds.length > 0 || vols.length > 0 || risks.length > 0;
         if (!hasAnyData) return null;
@@ -697,18 +690,6 @@
 
     .amberText {
         color: rgba(255, 190, 70, 0.96);
-    }
-
-    .riskLow {
-        color: rgba(34, 197, 94, 0.95);
-    }
-
-    .riskMedium {
-        color: rgba(255, 190, 70, 0.96);
-    }
-
-    .riskHigh {
-        color: rgba(255, 80, 100, 0.96);
     }
 
     .tableWrap {

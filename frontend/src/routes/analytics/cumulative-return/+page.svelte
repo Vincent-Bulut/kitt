@@ -401,7 +401,7 @@
                                                 title={`${pt.date} — ${formatPct(pt.cum_return)}`}
                                                 on:mouseenter={(e) => onPointEnter(e, s.ticker, pt)}
                                                 on:mouseleave={onPointLeave}
-                                        />
+                                        ></button>
                                     {/each}
                                 </div>
 
