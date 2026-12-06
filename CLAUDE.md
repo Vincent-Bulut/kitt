@@ -94,7 +94,7 @@ Images: the API image (`backend/Dockerfile`) is built from the project root with
 
 ### Frontend (`frontend/`)
 
-- SvelteKit 5 with **adapter-static** — builds to `frontend/build/` as plain HTML/CSS/JS served by nginx in production.
+- SvelteKit 5 with **adapter-static** in SPA mode (`ssr = false`, no prerender, `fallback: '200.html'`) — builds to `frontend/build/` as plain HTML/CSS/JS served by nginx, which falls back to `200.html` for every route. `load` functions run in the browser only.
 - All API calls go through the `axios` instance in `src/lib/axiosAPI.js`, which reads `PUBLIC_APP_API_URL` from the SvelteKit public env (`frontend/.env` in dev).
 - Route structure mirrors the backend domains: `/admin`, `/analytics/*`, `/referential/*`.
 

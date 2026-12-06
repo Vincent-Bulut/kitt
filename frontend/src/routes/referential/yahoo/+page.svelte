@@ -16,7 +16,7 @@
 
     // Assets fetched by load()
     /** @type {AssetRow[]} */
-    let assets = data?.props?.assets ?? [];
+    let assets = data?.assets ?? [];
 
     // Search
     let query = "";
