@@ -1,22 +1,12 @@
+import { instance } from "$lib/axiosAPI.js";
 
-
-import {instance} from "$lib/axiosAPI.js";
-
-export async function load({ url }) {
+export async function load() {
   try {
     const response = await instance.get('/admin/portfolios');
-
-    console.log('Response list of portfolios:', response);
-
-    return {
-      props: { portfolios: response.data || [] },
-    };
+    return { portfolios: response.data || [] };
   } catch (error) {
     console.error(error);
-    return {
-      props: { portfolios: [] },
-      // @ts-ignore
-      error: error.message
-    };
+    // @ts-ignore
+    return { portfolios: [], error: error.message };
   }
 }

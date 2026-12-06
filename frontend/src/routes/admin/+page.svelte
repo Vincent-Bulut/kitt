@@ -15,7 +15,7 @@
 
     // Portfolios fetched from your load()
     /** @type {Portfolio[]} */
-    let portfolios = data?.props?.portfolios ?? [];
+    let portfolios = data?.portfolios ?? [];
 
     // Search + sort + selection
     let query = "";
