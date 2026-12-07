@@ -80,7 +80,6 @@ frontend/             SvelteKit app (admin, analytics, portfolio, referential pa
 
 ```bash
 cp .env.example .env                    # set Postgres / pgAdmin credentials
-cp frontend/.env.example frontend/.env
 docker compose up --build
 ```
 
@@ -104,7 +103,7 @@ uv run --project backend --env-file backend/.env uvicorn backend.api.main:api --
 # …or all at once (dev DB + migrations + API): make api
 
 # Frontend — Vite proxies /api/* to the API on :8000, like nginx does in production
-cd frontend && cp .env.example .env && npm install && npm run dev      # http://localhost:5173
+cd frontend && npm install && npm run dev      # http://localhost:5173
 ```
 
 ### Database migrations
@@ -123,7 +122,6 @@ uv run --project backend --env-file backend/.env python -m backend.migrate
 |---|---|
 | `.env` (Compose) | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `PGADMIN_DEFAULT_EMAIL`, `PGADMIN_DEFAULT_PASSWORD`, `CORS_ORIGINS` |
 | `backend/.env` | `DATABASE_*` for local runs |
-| `frontend/.env` | `PUBLIC_APP_API_URL=/api/` (see `frontend/.env.example`) |
 | API container | `LOG_LEVEL` (default `INFO`) |
 
 Secrets are never committed nor baked into images.

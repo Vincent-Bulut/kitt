@@ -1,9 +1,13 @@
-import { PUBLIC_APP_API_URL } from '$env/static/public';
 import axios from 'axios';
 
-/** Shared HTTP client for the KITT API. */
+/**
+ * Shared HTTP client for the KITT API.
+ *
+ * The API is always reached on the same origin under `/api/`: nginx routes it in
+ * production, the Vite dev server proxies it in development (see vite.config.ts).
+ */
 export const instance = axios.create({
-	baseURL: PUBLIC_APP_API_URL,
+	baseURL: '/api/',
 	timeout: 30000,
 	headers: { 'Content-Type': 'application/json' }
 });

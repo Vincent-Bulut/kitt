@@ -61,7 +61,7 @@ Requires a root `.env` (copy `.env.example`) for Postgres/pgAdmin credentials.
 
 In prod Docker, nginx listens on port 80 (maps to internal port 5700), routes `/api/` → FastAPI on port 8000 (prefix stripped; uvicorn runs with `--root-path /api` so `/api/docs` works), and `/` → the static frontend. Host-published ports: 80 (nginx) and 127.0.0.1-only 5432 (Postgres) and 8080 (pgAdmin). The API and frontend containers publish no port: the browser only talks to nginx (same origin). In dev, `frontend/vite.config.ts` proxies `/api` to `localhost:8000` the same way. nginx caps request bodies at 12 MB and forwards `X-Request-ID`.
 
-Images: the API image (`backend/Dockerfile`) is built from the project root with `uv sync --locked --no-dev` and runs as a non-root user; `.env` files are excluded from build contexts (`.dockerignore`). The frontend image is a two-stage build (`npm ci` + `vite build`, then nginx); `frontend/.env` is kept in its build context because `PUBLIC_*` variables are inlined at build time.
+Images: the API image (`backend/Dockerfile`) is built from the project root with `uv sync --locked --no-dev` and runs as a non-root user; `.env` files are excluded from build contexts (`.dockerignore`). The frontend image is a two-stage build (`npm ci` + `vite build`, then nginx). The frontend needs no environment variables.
 
 ## Architecture
 
@@ -95,7 +95,7 @@ Images: the API image (`backend/Dockerfile`) is built from the project root with
 ### Frontend (`frontend/`)
 
 - SvelteKit 5 with **adapter-static** in SPA mode (`ssr = false`, no prerender, `fallback: '200.html'`) — builds to `frontend/build/` as plain HTML/CSS/JS served by nginx, which falls back to `200.html` for every route. `load` functions run in the browser only.
-- All API calls go through the `axios` instance in `src/lib/axiosAPI.js`, which reads `PUBLIC_APP_API_URL` from the SvelteKit public env (`frontend/.env` in dev).
+- All API calls go through the `axios` instance in `src/lib/axiosAPI.js`, whose `baseURL` is the relative `/api/` (nginx in prod, Vite proxy in dev).
 - Route structure mirrors the backend domains: `/admin`, `/analytics/*`, `/referential/*`.
 
 ### Environment Variables
@@ -113,10 +113,7 @@ Images: the API image (`backend/Dockerfile`) is built from the project root with
 | `DATABASE_USER` / `DATABASE_PASSWORD` / `DATABASE_HOST` / `DATABASE_PORT` / `DATABASE_NAME` | DB connection for local runs (overridden by Compose in Docker) |
 | `ENV_KITT` | Set to `prod` in Docker (informational) |
 
-**Frontend** (`frontend/.env`):
-| Variable | Purpose |
-|---|---|
-| `PUBLIC_APP_API_URL` | `/api/` (relative: nginx in prod, Vite proxy in dev) |
+The frontend has no environment variables: the API URL is the relative `/api/`, hard-coded in `src/lib/axiosAPI.js`.
 
 ### Data Model
 

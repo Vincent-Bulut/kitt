@@ -7,8 +7,7 @@ WORKDIR /app/frontend
 COPY package.json package-lock.json ./
 RUN npm ci
 
-# Copie les sources (node_modules/build exclus via .dockerignore ; .env conservé
-# car PUBLIC_APP_API_URL est injecté au build)
+# Copie les sources (node_modules/build exclus via .dockerignore)
 COPY . .
 RUN npm run build
 
